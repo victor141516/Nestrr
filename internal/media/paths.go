@@ -41,6 +41,7 @@ func IsVideo(path string) bool { return supported[strings.ToLower(filepath.Ext(p
 type Resolver struct {
 	MoviesRoot, ShowsRoot string
 	listed                map[string]listing
+	verbatim              bool
 }
 
 type listing struct {
@@ -55,6 +56,20 @@ func (r Resolver) Batch() Resolver {
 	return r
 }
 
+// Verbatim returns a resolver for names that come from the library itself, which
+// may have characters that Chiprr would replace.
+func (r Resolver) Verbatim() Resolver {
+	r.verbatim = true
+	return r
+}
+
+func (r Resolver) fileName(title string) (string, error) {
+	if r.verbatim {
+		return title, nil
+	}
+	return SanitizeTitle(title)
+}
+
 func (r Resolver) list(dir string) ([]os.DirEntry, error) {
 	if known, ok := r.listed[dir]; ok {
 		return known.entries, known.err
@@ -67,7 +82,7 @@ func (r Resolver) list(dir string) ([]os.DirEntry, error) {
 }
 
 func (r Resolver) Movie(title string, year int) (string, bool, error) {
-	title, err := SanitizeTitle(title)
+	title, err := r.fileName(title)
 	if err != nil {
 		return "", false, err
 	}
@@ -81,7 +96,7 @@ func (r Resolver) Episode(show string, season, episode int) (string, bool, error
 	if season <= 0 || episode <= 0 {
 		return "", false, errors.New("season and episode must be positive")
 	}
-	show, err := SanitizeTitle(show)
+	show, err := r.fileName(show)
 	if err != nil {
 		return "", false, err
 	}
@@ -90,7 +105,7 @@ func (r Resolver) Episode(show string, season, episode int) (string, bool, error
 	return r.choose(dir, stem)
 }
 func (r Resolver) Show(show string) (string, bool, error) {
-	show, err := SanitizeTitle(show)
+	show, err := r.fileName(show)
 	if err != nil {
 		return "", false, err
 	}

@@ -117,7 +117,8 @@ func (r *Resolver) locate(ctx context.Context, files media.Resolver, in Input) (
 	if available || err != nil || r.TMDB == nil {
 		return path, available, err
 	}
-	// The file may have a name that TMDB has changed since.
+	// The file may have a name that TMDB has changed since, or that Chiprr did
+	// not write.
 	mediaType, id := in.subject()
 	if id <= 0 {
 		return path, false, nil
@@ -127,7 +128,7 @@ func (r *Resolver) locate(ctx context.Context, files media.Resolver, in Input) (
 		return "", false, err
 	}
 	for _, name := range names {
-		if other, available, err := in.find(files, name.Title); available || err != nil {
+		if other, available, err := in.find(files.Verbatim(), name.Title); available || err != nil {
 			return other, available, err
 		}
 	}

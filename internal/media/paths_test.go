@@ -49,3 +49,21 @@ func TestResolverSelectsAlphabeticallyAndEnumerates(t *testing.T) {
 		t.Fatalf("got %d entries", len(entries))
 	}
 }
+
+func TestVerbatimNamesKeepTheirCharacters(t *testing.T) {
+	shows := t.TempDir()
+	path := filepath.Join(shows, "Show... ", "Season 1", "Show...  S01E01.mkv")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Skip(err)
+	}
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		t.Skip(err)
+	}
+	r := Resolver{ShowsRoot: shows}
+	if _, found, _ := r.Episode("Show... ", 1, 1); found {
+		t.Skip("this file system does not tell the names apart")
+	}
+	if got, found, err := r.Verbatim().Episode("Show... ", 1, 1); err != nil || !found || got != path {
+		t.Fatalf("got %q %v %v", got, found, err)
+	}
+}
