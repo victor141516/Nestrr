@@ -273,7 +273,8 @@
 .list-row-actions .popover-menu > summary span {
   display: none;
 }
-.list-row-actions .popover-panel {
+.list-row-actions .popover-panel,
+.episode-actions .popover-panel {
   right: 0;
   left: auto;
 }
@@ -398,6 +399,7 @@
   }
   .popover-panel,
   .list-row-actions .popover-panel,
+  .episode-actions .popover-panel,
   .custom-list-menu .popover-panel {
     position: fixed;
     z-index: 40;

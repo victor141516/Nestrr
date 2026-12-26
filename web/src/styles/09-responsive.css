@@ -216,9 +216,11 @@
     display: none;
   }
   .episode-actions {
+    flex-wrap: wrap;
     justify-content: flex-start;
   }
   .episode-actions:has(.torrent-download-status) {
+    flex-wrap: nowrap;
     grid-column: 1 / -1;
     margin-top: 0.4rem;
   }

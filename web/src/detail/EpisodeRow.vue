@@ -5,6 +5,7 @@ import TorrentDownloadProgress from "../availability/torrents/TorrentDownloadPro
 import { torrentsKey } from "../availability/torrents/torrentActions";
 import { mediaKey } from "../media/media";
 import type { Episode } from "../media/types";
+import DownloadMenu from "../playback/DownloadMenu.vue";
 import { playbackKey } from "../playback/playbackHost";
 import type { Playable } from "../playback/playbackRoute";
 import { progressKey, progressPercent } from "../progress/progressStore";
@@ -124,6 +125,7 @@ const image = computed(() => episodeImagePath(props.episode, props.show));
       >
         <AppIcon name="users" />
       </button>
+      <DownloadMenu v-if="canPlay" :playable="playable" />
       <button
         v-if="
           !available &&

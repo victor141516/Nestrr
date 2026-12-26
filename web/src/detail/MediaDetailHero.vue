@@ -11,6 +11,7 @@ import { listEditorKey } from "../lists/listEditor";
 import { listsKey } from "../lists/listsStore";
 import type { MediaList } from "../lists/mediaLists";
 import { mediaKey, mediaTitle, mediaYear } from "../media/media";
+import DownloadMenu from "../playback/DownloadMenu.vue";
 import { playbackKey } from "../playback/playbackHost";
 import type { Playable } from "../playback/playbackRoute";
 import { progressKey } from "../progress/progressStore";
@@ -20,7 +21,6 @@ import { episodeCode, formatSeconds } from "../shared/format";
 import { t } from "../shared/i18n";
 import { injectRequired } from "../shared/inject";
 import AppIcon from "../shared/ui/AppIcon.vue";
-import PopoverMenu from "../shared/ui/PopoverMenu.vue";
 import { detailKey } from "./detailStore";
 import type { MovieCreditPerson } from "./mediaCredits";
 import type { MediaDetail } from "./mediaDetail";
@@ -157,8 +157,6 @@ function personExploreRoute(
   return { path: "/", query: exploreQuery("movie", "", filters) };
 }
 
-/** Undefined is the file as it is. */
-const downloadQualities = [undefined, "1080p", "720p", "480p", "360p", "240p"];
 const systemLists = [
   { key: "favorites", icon: "heart", label: "favorites" },
   { key: "watch-later", icon: "bookmark", label: "watchLater" },
@@ -251,25 +249,10 @@ const isListed = (list: MediaList) =>
             >
               <AppIcon name="users" />
             </button>
-            <PopoverMenu
+            <DownloadMenu
               v-if="currentAvailability?.originalDownloadUrl"
-              class="download-menu icon-action"
-              :label="t('download')"
-            >
-              <template #trigger><AppIcon name="downloadFile" /></template>
-              <template #default="{ close }">
-                <button
-                  v-for="resolution in downloadQualities"
-                  :key="resolution"
-                  @click="
-                    close({ restoreFocus: true });
-                    playback.download(movie, resolution);
-                  "
-                >
-                  {{ resolution ? `${resolution} MP4` : t("originalQuality") }}
-                </button>
-              </template>
-            </PopoverMenu>
+              :playable="movie"
+            />
           </template>
           <button
             v-if="episode !== null"
