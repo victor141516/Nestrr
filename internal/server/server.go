@@ -62,7 +62,7 @@ func New(o Options) *Server {
 	}
 	s.progress = &progress.Service{Store: o.Store, Catalog: s.catalog, Log: o.Log}
 	s.lists = &lists.Service{Store: o.Store, TMDB: o.TMDB, Catalog: s.catalog}
-	s.images = &images.Cache{Dir: o.Config.ImageCacheDir, BaseURL: o.Config.TMDBImageBaseURL, HTTP: o.HTTP, Store: o.Store}
+	s.images = &images.Cache{Dir: o.Config.ImageCacheDir, BaseURL: o.Config.TMDBImageBaseURL, HTTP: o.HTTP, Store: o.Store, Log: o.Log}
 	s.streaming, s.stopStreams = context.WithCancel(context.Background())
 	return s
 }

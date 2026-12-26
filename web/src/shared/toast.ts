@@ -13,21 +13,19 @@ export function createToast() {
     timer = window.setTimeout(() => (message.value = ""), visibleMs);
   }
 
-  /** Makes an action safe to call from a template: a failure is shown. */
-  function guard<A extends unknown[]>(
-    action: (...args: A) => Promise<unknown>,
-  ): (...args: A) => Promise<void> {
-    return async (...args) => {
-      try {
-        await action(...args);
-      } catch (reason) {
-        flash(errorMessage(reason));
-      }
-    };
-  }
-
-  return { message: shallowReadonly(message), flash, guard };
+  return { message: shallowReadonly(message), flash };
 }
+
+/**
+ * The application's error handler. Vue passes it whatever a template handler,
+ * a hook or a watcher throws or rejects with, so an action called from a
+ * template just throws. Work that Vue does not wait for, such as a timer or a
+ * detached promise, has to report its own failures.
+ */
+export const reportErrors = (toast: Toast) => (reason: unknown) => {
+  console.error(reason);
+  toast.flash(errorMessage(reason));
+};
 
 export type Toast = ReturnType<typeof createToast>;
 export const toastKey: InjectionKey<Toast> = Symbol("toast");

@@ -156,7 +156,7 @@ export function createDetailStore(options: {
     kind,
     load,
     recommendations,
-    refresh: toast.guard(refresh),
+    refresh,
     seasons,
   };
 }

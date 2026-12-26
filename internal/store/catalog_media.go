@@ -106,12 +106,12 @@ func scanCatalogMedia(row scanner) (CatalogMedia, error) {
 const catalogMediaColumns = `media_type,tmdb_id,payload,features,title,original_title,overview,poster_path,backdrop_path,release_date,vote_average,vote_count,popularity,updated_at`
 
 func (s *Store) CatalogMediaByKey(ctx context.Context, key CatalogKey) (CatalogMedia, error) {
-	return scanCatalogMedia(s.DB.QueryRowContext(ctx, "SELECT "+catalogMediaColumns+" FROM catalog_media WHERE media_type=? AND tmdb_id=?", key.MediaType, key.TMDBID))
+	return scanCatalogMedia(s.db.QueryRowContext(ctx, "SELECT "+catalogMediaColumns+" FROM catalog_media WHERE media_type=? AND tmdb_id=?", key.MediaType, key.TMDBID))
 }
 
 func (s *Store) CatalogMediaCount(ctx context.Context) (int, error) {
 	var count int
-	err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM catalog_media").Scan(&count)
+	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM catalog_media").Scan(&count)
 	return count, err
 }
 
@@ -124,7 +124,7 @@ func (s *Store) MissingCatalogKeys(ctx context.Context, keys []CatalogKey) ([]Ca
 		}
 		seen[key] = true
 		var exists int
-		err := s.DB.QueryRowContext(ctx, "SELECT 1 FROM catalog_media WHERE media_type=? AND tmdb_id=?", key.MediaType, key.TMDBID).Scan(&exists)
+		err := s.db.QueryRowContext(ctx, "SELECT 1 FROM catalog_media WHERE media_type=? AND tmdb_id=?", key.MediaType, key.TMDBID).Scan(&exists)
 		if errors.Is(err, sql.ErrNoRows) {
 			missing = append(missing, key)
 			continue

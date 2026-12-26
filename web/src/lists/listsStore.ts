@@ -94,17 +94,22 @@ export function createListsStore(options: {
   /**
    * Adds the title to the list, or removes it when it is already there.
    * Memberships change as soon as the server agrees. One change runs at a
-   * time per list and title; `addedAt` keeps the date of an undone removal.
+   * time per list and title, until everything it affects is loaded again.
    */
   async function toggle(
     list: MediaList,
     media: MediaSummary | MediaListItem,
     kind: string,
-    addedAt?: string,
+    options: {
+      /** Keeps the date of a removal that is being undone. */
+      addedAt?: string;
+      /** Called as soon as the title is out of the list. */
+      onRemoved?: (membership: ListMembership) => void;
+    } = {},
   ) {
     const mediaType = canonicalListMediaType(kind);
     const item = mediaListItem(media, mediaType);
-    if (addedAt) item.addedAt = addedAt;
+    if (options.addedAt) item.addedAt = options.addedAt;
     const key = mutationKey(list.id, mediaType, item.tmdbId);
     if (mutations[key]) return;
     const membership = membershipIn(list.id, mediaType, item.tmdbId);
@@ -120,6 +125,7 @@ export function createListsStore(options: {
             candidate.mediaType !== mediaType ||
             candidate.tmdbId !== item.tmdbId,
         );
+        options.onRemoved?.(membership);
       } else {
         await api(`/lists/${list.id}/items`, {
           method: "POST",

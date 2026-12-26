@@ -9,11 +9,10 @@ import {
   type TokenPayload,
 } from "../../shared/api/session";
 import { errorMessage } from "../../shared/errorMessage";
-import type { Toast } from "../../shared/toast";
 import { switchUser } from "./switchUser";
 
 /** Restores the session when the application starts, and ends it. */
-export function useSessionBootstrap(toast: Toast) {
+export function useSessionBootstrap() {
   const router = useRouter();
   /** Whether it is known if there is a session to restore. */
   const initialized = shallowRef(false);
@@ -65,12 +64,12 @@ export function useSessionBootstrap(toast: Toast) {
     await router.push("/");
   }
 
-  const stopImpersonation = toast.guard(async () => {
+  async function stopImpersonation() {
     await switchUser(
       router,
       await api<TokenPayload>("/admin/impersonation/stop", { method: "POST" }),
     );
-  });
+  }
 
   let stopSessionRefresh: undefined | (() => void);
   onMounted(() => {

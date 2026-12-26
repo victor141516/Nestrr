@@ -6,61 +6,6 @@
   margin: -0.5rem 0 1.5rem;
   font-size: 0.85rem;
 }
-.library-list {
-  display: grid;
-  gap: 0.75rem;
-}
-.library-list article {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  min-height: 90px;
-  padding: 0.8rem;
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  background: var(--panel);
-}
-.library-list article.actionable {
-  cursor: pointer;
-}
-.library-list img,
-.file-placeholder {
-  width: 50px;
-  height: 70px;
-  flex: 0 0 auto;
-  border-radius: 7px;
-  object-fit: cover;
-}
-.file-placeholder {
-  display: grid;
-  place-items: center;
-  background: #1d2936;
-  color: #657388;
-}
-.library-main {
-  display: grid;
-  min-width: 0;
-  flex: 1;
-  gap: 0.25rem;
-}
-.library-main > small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.library-title {
-  display: flex;
-  gap: 0.7rem;
-  align-items: center;
-}
-.library-title span {
-  padding: 0.18rem 0.4rem;
-  border-radius: 5px;
-  background: #24303d;
-  color: #aeb7c3;
-  font-size: 0.65rem;
-  text-transform: uppercase;
-}
 .chevron {
   font-size: 1.8rem;
   color: #627083;

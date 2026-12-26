@@ -237,8 +237,7 @@
   transform: none;
 }
 
-.search-page > h1,
-.library-page > h1 {
+.search-page > h1 {
   margin-bottom: 2rem;
 }
 .search-input {

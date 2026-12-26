@@ -121,6 +121,29 @@ describe("list page", () => {
     });
   }, 10_000);
 
+  it("marks a removed row without waiting for the lists to reload", async () => {
+    const reload = deferred();
+    const backend = fakeBackend({
+      ...lists,
+      "DELETE /lists/1/items/movie/1": () => {
+        backend.handlers["GET /lists"] = () => reload.promise;
+        backend.handlers["GET /list-memberships"] = { items: [] };
+        return new Response(null, { status: 204 });
+      },
+    });
+    const { view } = await mountApp("/lists/1");
+    await screen.findByText("Alpha");
+    await fireEvent.click(screen.getByRole("button", { name: "Favorites" }));
+    await waitFor(() =>
+      expect(view.container.querySelector(".pending-removal")).toBeTruthy(),
+    );
+    const favorite = screen.getByRole("button", { name: "Favorites" });
+    expect(favorite.hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByText("Removed from list")).toBeNull();
+    reload.resolve(lists["GET /lists"]);
+    await screen.findByText("Removed from list");
+  });
+
   it("reports a failed change and leaves the list as it was", async () => {
     fakeBackend({
       ...lists,

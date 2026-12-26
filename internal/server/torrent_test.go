@@ -12,7 +12,9 @@ import (
 	"testing"
 
 	"github.com/victor141516/Nestrr/internal/availability"
+	"github.com/victor141516/Nestrr/internal/config"
 	"github.com/victor141516/Nestrr/internal/integrations"
+	"github.com/victor141516/Nestrr/internal/store"
 )
 
 func TestForceStartNeedsAWaitingDownload(t *testing.T) {
@@ -67,5 +69,16 @@ func TestUnavailableTitleShowsItsMostAdvancedDownload(t *testing.T) {
 	found := s.availability.Resolve(context.Background(), user.ID, availability.Input{Kind: "movie", TMDBID: 9, OriginalTitle: "X", OriginalLanguage: "en"})
 	if found.Torrent == nil || found.Torrent.Hash != "0000000000000000000000000000000000000003" { // the latest one of a tie
 		t.Fatalf("%#v", found.Torrent)
+	}
+}
+
+func TestSubmitOnlyUsesTheConfiguredCategories(t *testing.T) {
+	s := newTestServer(Options{Config: config.Config{QBittorrentMovieCategory: "Films", QBittorrentShowCategory: "Series"}})
+	for category, want := range map[string]int{"": 400, "Other": 400, "Films": 502, "Series": 502} { // there is no qBittorrent
+		response := httptest.NewRecorder()
+		s.torrentSubmit(response, as(store.User{}, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"URL":"magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567","Category":"`+category+`"}`))))
+		if response.Code != want {
+			t.Errorf("category %q: %d %s", category, response.Code, response.Body)
+		}
 	}
 }

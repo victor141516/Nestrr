@@ -460,7 +460,11 @@ func (s *Service) resolveOMDb(ctx context.Context, imdbID string) (score int, fo
 		if strings.Contains(strings.ToLower(doc.Error), "not found") {
 			return 0, false, true, nil
 		}
-		return 0, false, false, errors.New(doc.Error)
+		// The quota is over for every title; anything else is about this one.
+		if strings.Contains(strings.ToLower(doc.Error), "limit") {
+			return 0, false, false, errors.New(doc.Error)
+		}
+		return 0, false, false, nil
 	}
 	for _, rating := range doc.Ratings {
 		if normalizedSource(rating.Source) != "rottentomatoes" {

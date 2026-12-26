@@ -386,4 +386,30 @@ describe("explore store", () => {
     expect(explore.items.value.map((item) => item.id)).toEqual([1, 3, 2]);
     expect(explore.searchTotalResults.value).toBe(41);
   });
+
+  it("keeps describing the results while a navigation is not completed", async () => {
+    vi.mocked(api).mockResolvedValue({ results: [{ id: 1, title: "Film" }] });
+    const route = { path: "/", fullPath: "/", query: {} };
+    const router = {
+      resolve: () => ({ fullPath: "/elsewhere" }),
+      push: vi.fn(),
+    };
+    const { explore } = createStore({ route, router });
+    await explore.loadFromURL();
+
+    await explore.changeExploreSort("rating");
+    await explore.selectSearchType("tv");
+    await explore.setDownloadedOnly(true);
+
+    expect(router.push.mock.calls.map(([target]) => target.query)).toEqual([
+      { type: "Movies", sort: "rating" },
+      { type: "Shows" },
+      { type: "Movies", downloaded: "1" },
+    ]);
+    expect([
+      explore.exploreSort.value,
+      explore.searchType.value,
+      explore.downloadedOnly.value,
+    ]).toEqual(["popularity", "movie", false]);
+  });
 });

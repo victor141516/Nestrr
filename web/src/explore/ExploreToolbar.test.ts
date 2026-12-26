@@ -56,8 +56,11 @@ describe("ExploreToolbar", () => {
       )!,
     );
 
-    expect(view.emitted()["update:sort"]).toEqual([["release"]]);
     expect(view.emitted().changeSort).toEqual([["release"]]);
+    // It keeps naming the current sort until the search has changed.
+    expect(
+      view.container.querySelector(".app-select-trigger")?.textContent,
+    ).toContain("Popularity");
   });
 
   it("keeps the search action label stable during background loading", () => {

@@ -29,7 +29,7 @@ func (s *Service) List(ctx context.Context, userID int64) ([]store.Progress, err
 		}
 		items[i].ShowTMDBID, items[i].SeasonNumber, items[i].EpisodeNumber = place.show, place.season, place.episode
 		if err := s.Store.SetEpisodeContext(ctx, userID, items[i].TMDBID, place.show, place.season, place.episode); err != nil {
-			return nil, err
+			s.Log.Warn("episode context could not be stored", "operation", "progress.legacy", "tmdbId", items[i].TMDBID, "error", err)
 		}
 	}
 	return items, nil

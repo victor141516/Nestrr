@@ -19,7 +19,7 @@ func (s *Store) TorrentAssociations(ctx context.Context, userID int64, kind stri
 	} else if kind == "tv" {
 		alias = "show"
 	}
-	rows, err := s.DB.QueryContext(ctx, `
+	rows, err := s.db.QueryContext(ctx, `
 SELECT info_hash, category
 FROM torrent_associations
 WHERE user_id=? AND tmdb_id=? AND media_type IN (?,?)

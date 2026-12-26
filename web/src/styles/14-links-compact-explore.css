@@ -207,33 +207,6 @@ summary svg,
     transform: rotate(360deg);
   }
 }
-.library-toolbar {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 0.8rem;
-}
-.library-toolbar button {
-  width: 44px;
-  padding: 0;
-}
-.library-list > a {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  min-height: 90px;
-  padding: 0.8rem;
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  background: var(--panel);
-  transition: 0.18s ease;
-}
-.library-list > a.actionable:hover {
-  border-color: #536174;
-  background: #111c29;
-}
-.library-list > a.disabled {
-  cursor: default;
-}
 .overview-wrap {
   display: flex;
   max-width: 800px;

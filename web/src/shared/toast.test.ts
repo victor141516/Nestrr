@@ -15,12 +15,4 @@ describe("toast", () => {
     vi.advanceTimersByTime(100);
     expect(toast.message.value).toBe("");
   });
-
-  it("shows why a guarded action failed", async () => {
-    const toast = createToast();
-    await toast.guard(async (name: string) => {
-      throw new Error(`${name} is locked`);
-    })("Database");
-    expect(toast.message.value).toBe("Database is locked");
-  });
 });

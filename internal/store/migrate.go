@@ -9,7 +9,7 @@ import (
 )
 
 func (s *Store) migrate() error {
-	if _, err := s.DB.Exec(schema); err != nil {
+	if _, err := s.db.Exec(schema); err != nil {
 		return err
 	}
 	if err := s.migrateSharedMetadata(); err != nil {
@@ -41,7 +41,7 @@ func (s *Store) migrate() error {
 	// Existing installations already treated any persisted position (or a
 	// completed row) as started. Preserve that meaning while new playback rows
 	// can remain private preference-only rows until the 30 second threshold.
-	if _, err := s.DB.Exec("UPDATE progress SET started=1,started_at=COALESCE(started_at,updated_at) WHERE started=0 AND (position_seconds>0 OR watched=1)"); err != nil {
+	if _, err := s.db.Exec("UPDATE progress SET started=1,started_at=COALESCE(started_at,updated_at) WHERE started=0 AND (position_seconds>0 OR watched=1)"); err != nil {
 		return err
 	}
 	for _, migration := range []struct {
@@ -65,7 +65,7 @@ func (s *Store) migrateSharedMetadata() error {
 	if err != nil || !hasUserID {
 		return err
 	}
-	tx, err := s.DB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
@@ -125,7 +125,7 @@ func (s *Store) migrateSharedMetadata() error {
 
 // migrateOnce runs a migration unless this database has already been through it.
 func (s *Store) migrateOnce(key string, migrate func(*sql.Tx) error) error {
-	tx, err := s.DB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
@@ -255,7 +255,7 @@ func indexMovieCompanies(tx *sql.Tx) error {
 }
 
 func (s *Store) tableHasColumn(table, name string) (bool, error) {
-	rows, err := s.DB.Query("PRAGMA table_info(" + table + ")")
+	rows, err := s.db.Query("PRAGMA table_info(" + table + ")")
 	if err != nil {
 		return false, err
 	}
@@ -279,6 +279,6 @@ func (s *Store) ensureColumn(table, name, definition string) error {
 	if err != nil || found {
 		return err
 	}
-	_, err = s.DB.Exec("ALTER TABLE " + table + " ADD COLUMN " + name + " " + definition)
+	_, err = s.db.Exec("ALTER TABLE " + table + " ADD COLUMN " + name + " " + definition)
 	return err
 }

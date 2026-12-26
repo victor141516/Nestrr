@@ -28,7 +28,7 @@ func scanUser(row scanner) (User, error) {
 
 func (s *Store) AdminExists(ctx context.Context) (bool, error) {
 	var n int
-	err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM users WHERE is_admin=1").Scan(&n)
+	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM users WHERE is_admin=1").Scan(&n)
 	return n > 0, err
 }
 
@@ -75,18 +75,18 @@ func (s *Store) UserByUsername(ctx context.Context, username string) (User, stri
 	var u User
 	var hash, created string
 	var admin int
-	err := s.DB.QueryRowContext(ctx, "SELECT id,username,password_hash,is_admin,language,accent_color,created_at FROM users WHERE username=?", username).Scan(&u.ID, &u.Username, &hash, &admin, &u.Language, &u.AccentColor, &created)
+	err := s.db.QueryRowContext(ctx, "SELECT id,username,password_hash,is_admin,language,accent_color,created_at FROM users WHERE username=?", username).Scan(&u.ID, &u.Username, &hash, &admin, &u.Language, &u.AccentColor, &created)
 	u.IsAdmin = admin == 1
 	u.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
 	return u, hash, err
 }
 
 func (s *Store) UserByID(ctx context.Context, id int64) (User, error) {
-	return scanUser(s.DB.QueryRowContext(ctx, "SELECT id,username,is_admin,language,accent_color,created_at FROM users WHERE id=?", id))
+	return scanUser(s.db.QueryRowContext(ctx, "SELECT id,username,is_admin,language,accent_color,created_at FROM users WHERE id=?", id))
 }
 
 func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
-	rows, err := s.DB.QueryContext(ctx, "SELECT id,username,is_admin,language,accent_color,created_at FROM users ORDER BY is_admin DESC,username")
+	rows, err := s.db.QueryContext(ctx, "SELECT id,username,is_admin,language,accent_color,created_at FROM users ORDER BY is_admin DESC,username")
 	if err != nil {
 		return nil, err
 	}

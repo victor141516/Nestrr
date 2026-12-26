@@ -57,8 +57,8 @@ export function useUserPreferences(toast: Toast) {
   return {
     accentColor,
     accentSaving,
-    saveSettings: toast.guard(saveSettings),
-    selectAccentColor: toast.guard(selectAccentColor),
+    saveSettings,
+    selectAccentColor,
     selectTheme,
     themePreference,
   };

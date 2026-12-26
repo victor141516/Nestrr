@@ -56,7 +56,7 @@ func (s *Store) RefreshByHash(ctx context.Context, hash string) (RefreshSession,
 	var r RefreshSession
 	var actor sql.NullInt64
 	var revoked sql.NullString
-	err := s.DB.QueryRowContext(ctx, "SELECT id,token_hash,user_id,actor_admin_id,expires_at,revoked_at FROM refresh_sessions WHERE token_hash=?", hash).Scan(&r.ID, &r.TokenHash, &r.UserID, &actor, &r.ExpiresAt, &revoked)
+	err := s.db.QueryRowContext(ctx, "SELECT id,token_hash,user_id,actor_admin_id,expires_at,revoked_at FROM refresh_sessions WHERE token_hash=?", hash).Scan(&r.ID, &r.TokenHash, &r.UserID, &actor, &r.ExpiresAt, &revoked)
 	if err != nil {
 		return r, err
 	}
@@ -72,7 +72,7 @@ func (s *Store) RefreshByHash(ctx context.Context, hash string) (RefreshSession,
 // whyRevoked tells a session that was just exchanged from an invalid one.
 func (s *Store) whyRevoked(ctx context.Context, hash string) error {
 	var exchanged bool
-	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS(
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(
 		SELECT 1 FROM refresh_sessions old JOIN refresh_sessions next ON next.rotated_from=old.id
 		WHERE old.token_hash=? AND next.created_at>? AND next.revoked_at IS NULL)`, hash, timestamp(time.Now().Add(-supersededWindow))).Scan(&exchanged)
 	if err != nil {

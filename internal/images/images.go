@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"os"
@@ -26,6 +27,7 @@ type Cache struct {
 	Dir, BaseURL string
 	HTTP         *http.Client
 	Store        *store.Store
+	Log          *slog.Logger
 }
 
 var sizes = map[string]bool{
@@ -75,7 +77,10 @@ func (c *Cache) Ensure(ctx context.Context, path, size string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return name, c.Store.PutImageAsset(ctx, key, name, cmp.Or(contentType, mime.TypeByExtension(extension)))
+	if err := c.Store.PutImageAsset(ctx, key, name, cmp.Or(contentType, mime.TypeByExtension(extension))); err != nil {
+		c.Log.Warn("artwork could not be registered", "operation", "images.cache", "name", name, "error", err) // it is only counted
+	}
+	return name, nil
 }
 
 func (c *Cache) download(ctx context.Context, target, name string) (contentType string, err error) {

@@ -51,11 +51,13 @@ func run(ctx context.Context) error {
 	}
 	defer db.Close()
 
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	client := &http.Client{Timeout: 20 * time.Second}
 	services := integrations.New(cfg.JackettHost, cfg.JackettAPIKey, cfg.QBittorrentHost, cfg.QBittorrentUsername, cfg.QBittorrentPassword, log)
 	keywordCatalog := keywords.New(db, client, log)
 	tmdbClient := &tmdb.Client{BaseURL: cfg.TMDBBaseURL, Token: cfg.TMDBBearerToken, TTL: cfg.TMDBCacheTTL, HTTP: client, Store: db, Log: log}
-	recommendationService := recommendations.New(db, tmdbClient, log)
+	recommendationService := recommendations.New(ctx, db, tmdbClient, log)
 	app := server.New(server.Options{
 		Config: cfg, Store: db, TMDB: tmdbClient, Recommendations: recommendationService, Keywords: keywordCatalog, Integrations: services, Log: log, HTTP: client,
 		Auth:    &auth.Manager{Store: db, Secret: []byte(cfg.JWTSecret), AccessTTL: cfg.AccessTTL, RefreshTTL: cfg.RefreshTTL},
@@ -70,12 +72,11 @@ func run(ctx context.Context) error {
 	srv := &http.Server{Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}
 	srv.RegisterOnShutdown(app.StopStreams)
 
-	ctx, stop := context.WithCancel(ctx)
-	defer stop()
 	var background sync.WaitGroup
-	for _, task := range []func(context.Context){services.Run, keywordCatalog.Run, recommendationService.Run, func(ctx context.Context) { pruneSessions(ctx, db, log) }} {
-		background.Go(func() { task(ctx) })
-	}
+	background.Go(func() { services.Run(ctx) })
+	background.Go(func() { keywordCatalog.Run(ctx) })
+	background.Go(func() { pruneSessions(ctx, db, log) })
+	background.Go(recommendationService.Run)
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(listener) }()
 
@@ -89,7 +90,7 @@ func run(ctx context.Context) error {
 	}
 	// The database closes after everything that uses it.
 	background.Wait()
-	tmdbClient.Wait()
+	tmdbClient.Close()
 	if errors.Is(err, context.DeadlineExceeded) {
 		log.Warn("some requests did not finish in time")
 		return nil

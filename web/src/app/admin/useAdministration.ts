@@ -174,17 +174,17 @@ export function useAdministration(toast: Toast) {
 
   return {
     action,
-    addUser: toast.guard(addUser),
+    addUser,
     busy,
-    clearMetadata: toast.guard(clearMetadata),
-    confirmAction: toast.guard(confirmAction),
+    clearMetadata,
+    confirmAction,
     confirmingMetadata,
     error,
-    impersonate: toast.guard(impersonate),
+    impersonate,
     load,
     openAction,
     recommendationRun,
-    runRecommendationCatalog: toast.guard(runRecommendationCatalog),
+    runRecommendationCatalog,
     state,
     users,
   };

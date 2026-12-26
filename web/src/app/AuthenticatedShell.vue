@@ -56,7 +56,7 @@ const toast = injectRequired(toastKey);
 const availability = createAvailabilityStore();
 const progress = createProgressStore();
 const lists = createListsStore({ progress, toast });
-const listEditor = createListEditor({ router, route, lists, toast });
+const listEditor = createListEditor({ router, route, lists });
 const continueWatching = createContinueWatchingStore(progress);
 const torrents = createTorrentActions({ availability, toast });
 const explore = createExploreStore({
@@ -173,10 +173,11 @@ defineExpose({ closePlayer: playback.close, pageLoading, player });
         @accepted="torrents.refresh($event.item, $event.kind)"
         @notice="toast.flash"
       />
+    </div>
 
-      <div v-if="toastMessage" class="toast" role="status">
-        {{ toastMessage }}
-      </div>
+    <!-- Outside the shell, which is hidden while something is playing. -->
+    <div v-if="toastMessage" class="toast" role="status">
+      {{ toastMessage }}
     </div>
   </template>
 </template>

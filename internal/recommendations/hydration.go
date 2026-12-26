@@ -93,15 +93,10 @@ func (s *Service) hydrate(ctx context.Context, key store.CatalogKey) error {
 // tmdbGet asks at a pace that TMDB accepts, and insists when it is busy. The
 // answers are stored by whoever asks, or are of no further use.
 func (s *Service) tmdbGet(ctx context.Context, path string, query url.Values) ([]byte, error) {
-	s.mu.RLock()
-	limiter := s.limiter
-	s.mu.RUnlock()
-	if limiter != nil {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-limiter.C:
-		}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-s.limiter.C:
 	}
 	var last error
 	for attempt := 0; attempt < 3; attempt++ {

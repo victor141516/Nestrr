@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError } from "./http";
+import { api } from "./http";
 import { acceptTokens, clearSession, session } from "./session";
 
 const user = {
@@ -63,13 +63,7 @@ describe("api", () => {
         ? json({ accessToken: "new", expiresIn: 7200, user })
         : json({ error: { message: "Signed out", code: "expired" } }, 401),
     );
-    const failure = await api("/lists").catch((reason) => reason);
-    expect(failure).toBeInstanceOf(ApiError);
-    expect(failure).toMatchObject({
-      message: "Signed out",
-      status: 401,
-      code: "expired",
-    });
+    await expect(api("/lists")).rejects.toThrow("Signed out");
     expect(calls).toHaveLength(3);
   });
 

@@ -1,28 +1,14 @@
 import { accessTokenNeedsRefresh, refresh, session } from "./session";
 
-export class ApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly code?: string,
-  ) {
-    super(message);
-    this.name = "ApiError";
-  }
-}
-
-async function apiError(response: Response) {
+async function responseError(response: Response) {
   const body = await response.json().catch(() => null);
-  return new ApiError(
-    body?.error?.message ?? `HTTP ${response.status}`,
-    response.status,
-    body?.error?.code,
-  );
+  return new Error(body?.error?.message ?? `HTTP ${response.status}`);
 }
 
 /**
  * The only authenticated request path: renews a token that is about to expire,
- * retries once after a 401 and turns every other failure into an ApiError.
+ * retries once after a 401 and turns every other failure into an Error with
+ * the server's message.
  * The /auth endpoints manage the session themselves and are never retried.
  */
 export async function authorizedFetch(
@@ -46,7 +32,7 @@ export async function authorizedFetch(
   let response = await send();
   if (response.status === 401 && renewable && (await refresh()))
     response = await send();
-  if (!response.ok) throw await apiError(response);
+  if (!response.ok) throw await responseError(response);
   return response;
 }
 

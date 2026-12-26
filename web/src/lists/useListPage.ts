@@ -11,7 +11,6 @@ import type { CatalogMediaType } from "../media/mediaType";
 import { api } from "../shared/api/http";
 import { errorMessage } from "../shared/errorMessage";
 import { listIdFromPath } from "../shared/routes";
-import type { Toast } from "../shared/toast";
 import { useLatestRequest } from "../shared/useLatestRequest";
 import type { ListsStore } from "./listsStore";
 import {
@@ -34,8 +33,7 @@ const itemKey = (item: MediaListItem) =>
   membershipKey(item.mediaType, item.tmdbId);
 
 /** The list a /lists/:id page shows, or only its overview at /lists. */
-export function useListPage(options: { lists: ListsStore; toast: Toast }) {
-  const { lists, toast } = options;
+export function useListPage(lists: ListsStore) {
   const route = useRoute();
   const router = useRouter();
   const listId = listIdFromPath(route.path);
@@ -132,16 +130,17 @@ export function useListPage(options: { lists: ListsStore; toast: Toast }) {
     if (target.id !== listId) return lists.toggle(target, item, mediaType);
     if (lists.busyListFor(mediaType, tmdbId) === listId) return;
     const pending = removals.get(itemKey(item));
-    const membership = lists.membershipIn(listId, mediaType, tmdbId);
     cancelRemoval(itemKey(item));
     try {
-      await lists.toggle(target, item, mediaType, pending?.addedAt);
-    } finally {
-      if (!lists.membershipIn(listId, mediaType, tmdbId)) {
-        if (membership)
-          scheduleRemoval(item, membership.addedAt || item.addedAt || "");
-        else if (pending) dropRow(item);
-      }
+      await lists.toggle(target, item, mediaType, {
+        addedAt: pending?.addedAt,
+        onRemoved: (membership) =>
+          scheduleRemoval(item, membership.addedAt || item.addedAt || ""),
+      });
+    } catch (reason) {
+      if (pending && !lists.membershipIn(listId, mediaType, tmdbId))
+        dropRow(item);
+      throw reason;
     }
   }
 
@@ -181,7 +180,7 @@ export function useListPage(options: { lists: ListsStore; toast: Toast }) {
     load,
     setMediaType,
     setSort,
-    toggle: toast.guard(toggle),
+    toggle,
     toggleDirection,
     view,
   };

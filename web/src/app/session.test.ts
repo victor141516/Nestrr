@@ -66,10 +66,21 @@ describe("changing user", () => {
       impersonating ? lists.promise : { lists: [] };
     await fireEvent.click(button);
     await screen.findByText("Return to administrator");
+    const after = backend.requests.slice(
+      backend.requests.findIndex(({ path }) => path.endsWith("/impersonate")) +
+        1,
+    );
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.filter(({ token }) => token !== "member")).toEqual([]);
     expect(router.currentRoute.value.path).toBe("/");
     expect(screen.queryByText("Private film")).toBeNull();
     lists.resolve({ lists: [] });
     await screen.findByText("Alpha");
+    expect(
+      backend.requests.filter(
+        ({ path, token }) => path === "/lists" && token === "member",
+      ),
+    ).toHaveLength(1);
   });
 
   it("reports a failed impersonation", async () => {
@@ -159,6 +170,24 @@ describe("signing in", () => {
       username: "viewer",
       password: "password-123",
     });
+  });
+
+  it("loads the page that was asked for only once", async () => {
+    const backend = fakeBackend({
+      ...administration,
+      "POST /auth/refresh": () => failure(401, "No session"),
+      "POST /auth/login": {
+        accessToken: "token",
+        expiresIn: 7200,
+        user: viewer,
+      },
+    });
+    const { view } = await mountApp("/admin");
+    await screen.findByLabelText("Username");
+    await fireEvent.submit(view.container.querySelector("form")!);
+    await screen.findByRole("heading", { name: "Server status" });
+    expect(backend.sent("GET", "/admin/users")).toHaveLength(1);
+    expect(backend.sent("GET", "/lists")).toHaveLength(1);
   });
 
   it("explains a rejected password on the form", async () => {

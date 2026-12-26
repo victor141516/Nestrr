@@ -16,7 +16,6 @@ import { rottenTomatoesKey } from "../shared/features";
 import { formatSeconds } from "../shared/format";
 import { t } from "../shared/i18n";
 import { injectRequired } from "../shared/inject";
-import { toastKey } from "../shared/toast";
 import AppIcon from "../shared/ui/AppIcon.vue";
 import { detailKey } from "./detailStore";
 import type { MovieCreditPerson } from "./mediaCredits";
@@ -47,7 +46,6 @@ const playback = injectRequired(playbackKey);
 const lists = injectRequired(listsKey);
 const listEditor = injectRequired(listEditorKey);
 const rottenTomatoesEnabled = injectRequired(rottenTomatoesKey);
-const { guard } = injectRequired(toastKey);
 
 /** Null for a collection, which can be neither listed nor downloaded. */
 const titleKind = computed(() =>
@@ -122,8 +120,6 @@ const customLists = computed(() =>
 );
 const isListed = (listId: number) =>
   Boolean(lists.membershipIn(listId, kind.value, props.detail.id));
-const toggleList = guard(lists.toggle);
-const toggleSystemList = guard(lists.toggleSystem);
 </script>
 
 <template>
@@ -242,7 +238,7 @@ const toggleSystemList = guard(lists.toggleSystem);
           :class="{ active: systemKeys.includes(entry.key) }"
           :aria-pressed="systemKeys.includes(entry.key)"
           :title="t(entry.label)"
-          @click="toggleSystemList(entry.key, detail, titleKind)"
+          @click="lists.toggleSystem(entry.key, detail, titleKind)"
         >
           <AppIcon :name="entry.icon" /><span>{{ t(entry.label) }}</span>
         </button>
@@ -255,7 +251,7 @@ const toggleSystemList = guard(lists.toggleSystem);
               v-for="list in customLists"
               :key="list.id"
               :class="{ selected: isListed(list.id) }"
-              @click="toggleList(list, detail, titleKind)"
+              @click="lists.toggle(list, detail, titleKind)"
             >
               <AppIcon :name="isListed(list.id) ? 'check' : 'plus'" />
               {{ list.name }}

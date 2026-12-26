@@ -13,6 +13,7 @@ import SortControl from "../shared/ui/SortControl.vue";
 
 defineProps<{
   searchType: CatalogMediaType;
+  sort: ExploreSort;
   downloadedOnly: boolean;
   busy: boolean;
   filterPanelOpen: boolean;
@@ -25,7 +26,6 @@ defineProps<{
 }>();
 
 const query = defineModel<string>("query", { required: true });
-const sort = defineModel<ExploreSort>("sort", { required: true });
 const sortOptions = computed(() => [
   { value: "popularity" as const, label: t("popularity") },
   { value: "release" as const, label: t("releaseDate") },
@@ -59,20 +59,20 @@ const emit = defineEmits<{
       class="explore-media-type"
       :model-value="searchType"
       :label="t('contentType')"
-      @change="emit('selectType', $event)"
+      @update:model-value="emit('selectType', $event)"
     />
     <SortControl
-      v-model="sort"
+      :model-value="sort"
       class="explore-sort-control"
       :label="t('sortBy')"
       :options="sortOptions"
-      @change="emit('changeSort', $event)"
+      @update:model-value="emit('changeSort', $event)"
     />
     <BooleanSwitch
       class="explore-downloaded-control"
       :model-value="downloadedOnly"
       :label="t('downloadedOnly')"
-      @change="emit('setDownloadedOnly', $event)"
+      @update:model-value="emit('setDownloadedOnly', $event)"
     />
     <ExploreFiltersControl
       :open="filterPanelOpen"

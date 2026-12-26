@@ -25,7 +25,10 @@ type Client struct {
 	Store          *store.Store
 	Log            *slog.Logger
 	refreshing     sync.Map
-	background     sync.WaitGroup
+
+	mu         sync.Mutex
+	closing    bool
+	background sync.WaitGroup
 }
 type Response struct {
 	Status      int
@@ -47,7 +50,7 @@ func (c *Client) Get(ctx context.Context, path string, query url.Values, force b
 			response := Response{Status: cached.Status, ContentType: cached.ContentType, Body: cached.Body}
 			if !time.Now().Before(cached.ExpiresAt) {
 				response.Stale = true
-				c.background.Go(func() { c.refresh(key, target) })
+				c.refreshLater(key, target)
 			}
 			return response, nil
 		}
@@ -65,8 +68,21 @@ func (c *Client) GetUncached(ctx context.Context, path string, query url.Values)
 	return c.fetch(ctx, target)
 }
 
-// Wait returns when no refresh is running in the background.
-func (c *Client) Wait() { c.background.Wait() }
+func (c *Client) refreshLater(key, target string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.closing {
+		c.background.Go(func() { c.refresh(key, target) })
+	}
+}
+
+// Close waits for the refreshes in the background, and prevents others.
+func (c *Client) Close() {
+	c.mu.Lock()
+	c.closing = true
+	c.mu.Unlock()
+	c.background.Wait()
+}
 
 func (c *Client) url(path string, query url.Values) (string, error) {
 	if c.Token == "" && strings.Contains(c.BaseURL, "themoviedb.org") {

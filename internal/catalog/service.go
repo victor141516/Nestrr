@@ -84,17 +84,8 @@ func (s *Service) Fetch(ctx context.Context, request Request) (Response, error) 
 func (s *Service) index(ctx context.Context, route Route, language string, payload []byte, shared bool) {
 	key := store.CatalogKey{MediaType: route.Kind, TMDBID: route.ID}
 	if shared {
-		if err := s.Store.PutMetadata(ctx, route.Kind, route.ID, language, payload); err != nil {
+		if err := s.StoreDocument(ctx, key, language, payload); err != nil {
 			s.warn("TMDB document could not be stored", "metadata.store", route, err)
-		}
-		if route.Kind == "movie" {
-			companies, err := parseMovieCompanies(payload)
-			if err == nil {
-				err = s.Store.ReplaceMediaCompanies(ctx, key, companies)
-			}
-			if err != nil {
-				s.warn("TMDB companies could not be indexed", "companies.index", route, err)
-			}
 		}
 	}
 	if route.Resource == "credits" {
@@ -120,6 +111,19 @@ func (s *Service) index(ctx context.Context, route Route, language string, paylo
 	}
 }
 
+// StoreDocument keeps the document of a title, season or episode for all users,
+// together with what it says about its companies.
+func (s *Service) StoreDocument(ctx context.Context, key store.CatalogKey, language string, payload []byte) error {
+	if err := s.Store.PutMetadata(ctx, key.MediaType, key.TMDBID, language, payload); err != nil || key.MediaType != "movie" {
+		return err
+	}
+	companies, err := parseMovieCompanies(payload)
+	if err != nil {
+		return err
+	}
+	return s.Store.ReplaceMediaCompanies(ctx, key, companies)
+}
+
 func (s *Service) refreshSeasons(ctx context.Context, showID int, language string, payload []byte) error {
 	seasons, err := SeasonNumbers(payload)
 	if err != nil {
@@ -130,7 +134,7 @@ func (s *Service) refreshSeasons(ctx context.Context, showID int, language strin
 		if err != nil {
 			return err
 		}
-		if err = s.Store.PutMetadata(ctx, "season", store.SeasonMetadataID(showID, season), language, answer.Body); err != nil {
+		if err = s.StoreDocument(ctx, store.CatalogKey{MediaType: "season", TMDBID: store.SeasonMetadataID(showID, season)}, language, answer.Body); err != nil {
 			return err
 		}
 	}

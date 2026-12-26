@@ -23,7 +23,7 @@ var ErrConflict = errors.New("the value is already in use")
 // SQLITE_BUSY_SNAPSHOT, so leaving the turns to the driver would occasionally
 // fail a write with "database is locked".
 type Store struct {
-	DB      *sql.DB
+	db      *sql.DB
 	writing chan struct{}
 }
 
@@ -34,7 +34,7 @@ func Open(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(8)
 	db.SetMaxIdleConns(8)
-	s := &Store{DB: db, writing: make(chan struct{}, 1)}
+	s := &Store{db: db, writing: make(chan struct{}, 1)}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
@@ -42,9 +42,9 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
-func (s *Store) Close() error { return s.DB.Close() }
+func (s *Store) Close() error { return s.db.Close() }
 
-func (s *Store) Ping(ctx context.Context) error { return s.DB.PingContext(ctx) }
+func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
 
 // acquireWrite waits for the turn to write, for as long as the caller is
 // interested, and returns how to give it back.
@@ -80,7 +80,7 @@ func (s *Store) beginWrite(ctx context.Context) (*writeTx, error) {
 	if err != nil {
 		return nil, err
 	}
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		release()
 		return nil, err
@@ -95,7 +95,7 @@ func (s *Store) exec(ctx context.Context, query string, args ...any) (sql.Result
 		return nil, err
 	}
 	defer release()
-	result, err := s.DB.ExecContext(ctx, query, args...)
+	result, err := s.db.ExecContext(ctx, query, args...)
 	return result, conflict(err)
 }
 

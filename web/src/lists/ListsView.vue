@@ -2,7 +2,6 @@
 import { shallowRef } from "vue";
 import { injectRequired } from "../shared/inject";
 import { t } from "../shared/i18n";
-import { toastKey } from "../shared/toast";
 import AppIcon from "../shared/ui/AppIcon.vue";
 import PageError from "../shared/ui/PageError.vue";
 import PageLoader from "../shared/ui/PageLoader.vue";
@@ -29,7 +28,7 @@ const {
   toggle,
   toggleDirection,
   view,
-} = useListPage({ lists: store, toast: injectRequired(toastKey) });
+} = useListPage(store);
 
 const bulkImportOpen = shallowRef(false);
 </script>

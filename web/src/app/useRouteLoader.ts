@@ -46,7 +46,8 @@ export function useRouteLoader(options: {
 }) {
   const { router, route, availability, progress, lists, detail } = options;
   const requests = useLatestRequest();
-  const loading = shallowRef(false);
+  // The first load starts once the shell is mounted; no page mounts before it.
+  const loading = shallowRef(route.path !== "/");
   const error = shallowRef("");
 
   /** Never rejects: a failure is reported through `error`. */

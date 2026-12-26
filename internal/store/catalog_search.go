@@ -159,7 +159,7 @@ func (s *Store) SearchLocalCatalog(ctx context.Context, mediaType, query, langua
 		args := []any{normalized, normalized, normalized, NormalizeLanguage(language), NormalizeLanguage(language), mediaType}
 		args = append(args, searchArgs...)
 		args = append(args, queryLimit)
-		rows, err := s.DB.QueryContext(ctx, `SELECT media_tmdb_id,
+		rows, err := s.db.QueryContext(ctx, `SELECT media_tmdb_id,
 		MIN(CASE WHEN normalized_title=? THEN 0 WHEN substr(normalized_title,1,length(?))=? THEN 1 ELSE 2 END) AS match_rank,
 		MAX(CASE WHEN language=? OR substr(language,1,2)=substr(?,1,2) THEN 1 ELSE 0 END) AS locale_rank,
 		COALESCE(MAX(catalog_media.popularity),0) AS popularity
@@ -210,12 +210,12 @@ func (s *Store) SearchLocalCatalog(ctx context.Context, mediaType, query, langua
 	documents := make([]LocalCatalogDocument, 0, len(ids))
 	for _, id := range ids {
 		var payload []byte
-		err = s.DB.QueryRowContext(ctx, `SELECT payload FROM metadata WHERE media_type=? AND tmdb_id=? AND language=?`, mediaType, id, NormalizeLanguage(language)).Scan(&payload)
+		err = s.db.QueryRowContext(ctx, `SELECT payload FROM metadata WHERE media_type=? AND tmdb_id=? AND language=?`, mediaType, id, NormalizeLanguage(language)).Scan(&payload)
 		if errors.Is(err, sql.ErrNoRows) {
-			err = s.DB.QueryRowContext(ctx, `SELECT payload FROM catalog_media WHERE media_type=? AND tmdb_id=?`, mediaType, id).Scan(&payload)
+			err = s.db.QueryRowContext(ctx, `SELECT payload FROM catalog_media WHERE media_type=? AND tmdb_id=?`, mediaType, id).Scan(&payload)
 		}
 		if errors.Is(err, sql.ErrNoRows) {
-			err = s.DB.QueryRowContext(ctx, `SELECT payload FROM metadata WHERE media_type=? AND tmdb_id=? ORDER BY CASE WHEN language='en-US' THEN 0 ELSE 1 END,updated_at DESC LIMIT 1`, mediaType, id).Scan(&payload)
+			err = s.db.QueryRowContext(ctx, `SELECT payload FROM metadata WHERE media_type=? AND tmdb_id=? ORDER BY CASE WHEN language='en-US' THEN 0 ELSE 1 END,updated_at DESC LIMIT 1`, mediaType, id).Scan(&payload)
 		}
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {

@@ -54,7 +54,7 @@ func (s *Store) PendingRecommendationCandidates(ctx context.Context, limit int) 
 	if limit <= 0 {
 		limit = 100000
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT media_type,tmdb_id FROM recommendation_candidates
+	rows, err := s.db.QueryContext(ctx, `SELECT media_type,tmdb_id FROM recommendation_candidates
 		WHERE status IN ('pending','failed') AND attempts<4 ORDER BY discovered_at,media_type,tmdb_id LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
@@ -94,7 +94,7 @@ func (s *Store) ResetRecommendationCandidates(ctx context.Context) error {
 
 func (s *Store) RecommendationCandidateCounts(ctx context.Context) (map[string]int, error) {
 	counts := map[string]int{"pending": 0, "processing": 0, "failed": 0}
-	rows, err := s.DB.QueryContext(ctx, "SELECT status,count(*) FROM recommendation_candidates GROUP BY status")
+	rows, err := s.db.QueryContext(ctx, "SELECT status,count(*) FROM recommendation_candidates GROUP BY status")
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +112,7 @@ func (s *Store) RecommendationCandidateCounts(ctx context.Context) (map[string]i
 
 func (s *Store) RecommendationDiscoveryPage(ctx context.Context, mediaType, signalType string, signalID int, sortBy string) (int, error) {
 	var page int
-	err := s.DB.QueryRowContext(ctx, `SELECT next_page FROM recommendation_discovery_cursors WHERE media_type=? AND signal_type=? AND signal_id=? AND sort_by=?`, mediaType, signalType, signalID, sortBy).Scan(&page)
+	err := s.db.QueryRowContext(ctx, `SELECT next_page FROM recommendation_discovery_cursors WHERE media_type=? AND signal_type=? AND signal_id=? AND sort_by=?`, mediaType, signalType, signalID, sortBy).Scan(&page)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 1, nil
 	}
@@ -152,7 +152,7 @@ func (s *Store) RecommendationSeeds(ctx context.Context, userID int64) ([]Recomm
 		FROM progress p WHERE p.watched=1 AND p.media_type='episode' AND p.show_tmdb_id>0` + episodeProgressFilter + `
 		GROUP BY p.user_id,p.show_tmdb_id
 	) GROUP BY user_id,media_type,tmdb_id`
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +192,7 @@ func (s *Store) UpdateRecommendationRun(ctx context.Context, id int64, state str
 func (s *Store) LatestRecommendationRun(ctx context.Context) (RecommendationRunRecord, error) {
 	var record RecommendationRunRecord
 	var finished sql.NullString
-	err := s.DB.QueryRowContext(ctx, `SELECT id,state,payload,started_at,updated_at,finished_at FROM recommendation_runs ORDER BY id DESC LIMIT 1`).Scan(&record.ID, &record.State, &record.Payload, &record.StartedAt, &record.UpdatedAt, &finished)
+	err := s.db.QueryRowContext(ctx, `SELECT id,state,payload,started_at,updated_at,finished_at FROM recommendation_runs ORDER BY id DESC LIMIT 1`).Scan(&record.ID, &record.State, &record.Payload, &record.StartedAt, &record.UpdatedAt, &finished)
 	if finished.Valid {
 		record.FinishedAt = finished.String
 	}

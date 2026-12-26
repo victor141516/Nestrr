@@ -15,7 +15,7 @@ type CacheEntry struct {
 func (s *Store) GetCache(ctx context.Context, key string) (CacheEntry, error) {
 	var e CacheEntry
 	var f, x string
-	err := s.DB.QueryRowContext(ctx, "SELECT status,content_type,body,fetched_at,expires_at FROM http_cache WHERE cache_key=?", key).Scan(&e.Status, &e.ContentType, &e.Body, &f, &x)
+	err := s.db.QueryRowContext(ctx, "SELECT status,content_type,body,fetched_at,expires_at FROM http_cache WHERE cache_key=?", key).Scan(&e.Status, &e.ContentType, &e.Body, &f, &x)
 	e.FetchedAt, _ = time.Parse(time.RFC3339Nano, f)
 	e.ExpiresAt, _ = time.Parse(time.RFC3339Nano, x)
 	return e, err

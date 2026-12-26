@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -128,5 +129,17 @@ func TestAccountsAreNotRevealedNorOutlivedByTheirTokens(t *testing.T) {
 	}
 	if r := send(http.MethodGet, "/api/v1/me", memberTokens.AccessToken, ""); r.Code != http.StatusUnauthorized {
 		t.Errorf("a deleted user is still in: %d %s", r.Code, r.Body)
+	}
+}
+
+func TestNativeClientsCanLogOut(t *testing.T) {
+	database := newTestStore(t)
+	user, _ := database.CreateFirstAdmin(context.Background(), "admin", "hash", "en-US")
+	manager := &auth.Manager{Store: database, Secret: []byte("12345678901234567890123456789012"), AccessTTL: time.Hour, RefreshTTL: time.Hour}
+	tokens, _ := manager.Issue(context.Background(), user, 0)
+	response := httptest.NewRecorder()
+	newTestServer(Options{Store: database, Auth: manager}).logout(response, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"refreshToken":"`+tokens.RefreshToken+`"}`)))
+	if _, err := manager.Rotate(context.Background(), tokens.RefreshToken); response.Code != http.StatusNoContent || !errors.Is(err, auth.ErrInvalidRefresh) {
+		t.Fatalf("%d, then %v", response.Code, err)
 	}
 }

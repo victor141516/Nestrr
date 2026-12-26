@@ -52,12 +52,12 @@ func scanProgress(row scanner) (Progress, error) {
 }
 
 func (s *Store) GetProgress(ctx context.Context, userID int64, kind string, id int) (Progress, error) {
-	return scanProgress(s.DB.QueryRowContext(ctx, "SELECT "+progressColumns+" FROM progress WHERE user_id=? AND media_type=? AND tmdb_id=?", userID, kind, id))
+	return scanProgress(s.db.QueryRowContext(ctx, "SELECT "+progressColumns+" FROM progress WHERE user_id=? AND media_type=? AND tmdb_id=?", userID, kind, id))
 }
 
 // ListProgress returns what the user has started or watched, latest first.
 func (s *Store) ListProgress(ctx context.Context, userID int64) ([]Progress, error) {
-	rows, err := s.DB.QueryContext(ctx, "SELECT "+progressColumns+" FROM progress WHERE user_id=? AND (started=1 OR watched=1) ORDER BY updated_at DESC", userID)
+	rows, err := s.db.QueryContext(ctx, "SELECT "+progressColumns+" FROM progress WHERE user_id=? AND (started=1 OR watched=1) ORDER BY updated_at DESC", userID)
 	if err != nil {
 		return nil, err
 	}

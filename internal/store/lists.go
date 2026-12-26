@@ -52,7 +52,7 @@ var systemLists = []struct{ Key, Name, Color, Icon string }{
 // first time: this runs whenever lists are read.
 func (s *Store) ensureSystemLists(ctx context.Context, userID int64) error {
 	var existing int
-	if err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM media_lists WHERE user_id=? AND system_key IS NOT NULL", userID).Scan(&existing); err != nil || existing == len(systemLists) {
+	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM media_lists WHERE user_id=? AND system_key IS NOT NULL", userID).Scan(&existing); err != nil || existing == len(systemLists) {
 		return err
 	}
 	stamp := now()
@@ -76,7 +76,7 @@ func (s *Store) MediaLists(ctx context.Context, userID int64) ([]MediaList, erro
 	if err := s.ensureSystemLists(ctx, userID); err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT l.id,l.system_key,l.name,l.color,l.icon,count(i.tmdb_id),l.created_at,l.updated_at FROM media_lists l LEFT JOIN media_list_items i ON i.list_id=l.id WHERE l.user_id=? GROUP BY l.id ORDER BY CASE l.system_key WHEN 'favorites' THEN 0 WHEN 'watch-later' THEN 1 WHEN 'watched' THEN 2 ELSE 3 END,l.created_at`, userID)
+	rows, err := s.db.QueryContext(ctx, `SELECT l.id,l.system_key,l.name,l.color,l.icon,count(i.tmdb_id),l.created_at,l.updated_at FROM media_lists l LEFT JOIN media_list_items i ON i.list_id=l.id WHERE l.user_id=? GROUP BY l.id ORDER BY CASE l.system_key WHEN 'favorites' THEN 0 WHEN 'watch-later' THEN 1 WHEN 'watched' THEN 2 ELSE 3 END,l.created_at`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -93,14 +93,14 @@ func (s *Store) MediaLists(ctx context.Context, userID int64) ([]MediaList, erro
 }
 
 func (s *Store) MediaListByID(ctx context.Context, userID, listID int64) (MediaList, error) {
-	return scanMediaList(s.DB.QueryRowContext(ctx, `SELECT l.id,l.system_key,l.name,l.color,l.icon,count(i.tmdb_id),l.created_at,l.updated_at FROM media_lists l LEFT JOIN media_list_items i ON i.list_id=l.id WHERE l.user_id=? AND l.id=? GROUP BY l.id`, userID, listID))
+	return scanMediaList(s.db.QueryRowContext(ctx, `SELECT l.id,l.system_key,l.name,l.color,l.icon,count(i.tmdb_id),l.created_at,l.updated_at FROM media_lists l LEFT JOIN media_list_items i ON i.list_id=l.id WHERE l.user_id=? AND l.id=? GROUP BY l.id`, userID, listID))
 }
 
 func (s *Store) SystemMediaList(ctx context.Context, userID int64, key string) (MediaList, error) {
 	if err := s.ensureSystemLists(ctx, userID); err != nil {
 		return MediaList{}, err
 	}
-	return scanMediaList(s.DB.QueryRowContext(ctx, `SELECT l.id,l.system_key,l.name,l.color,l.icon,count(i.tmdb_id),l.created_at,l.updated_at FROM media_lists l LEFT JOIN media_list_items i ON i.list_id=l.id WHERE l.user_id=? AND l.system_key=? GROUP BY l.id`, userID, key))
+	return scanMediaList(s.db.QueryRowContext(ctx, `SELECT l.id,l.system_key,l.name,l.color,l.icon,count(i.tmdb_id),l.created_at,l.updated_at FROM media_lists l LEFT JOIN media_list_items i ON i.list_id=l.id WHERE l.user_id=? AND l.system_key=? GROUP BY l.id`, userID, key))
 }
 
 func (s *Store) CreateMediaList(ctx context.Context, userID int64, name string) (MediaList, error) {
@@ -175,7 +175,7 @@ func (s *Store) ListMemberships(ctx context.Context, userID int64) ([]ListMember
 	if err := s.ensureSystemLists(ctx, userID); err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT i.list_id,l.system_key,i.media_type,i.tmdb_id,i.added_at FROM media_list_items i JOIN media_lists l ON l.id=i.list_id WHERE l.user_id=? ORDER BY i.added_at DESC`, userID)
+	rows, err := s.db.QueryContext(ctx, `SELECT i.list_id,l.system_key,i.media_type,i.tmdb_id,i.added_at FROM media_list_items i JOIN media_lists l ON l.id=i.list_id WHERE l.user_id=? ORDER BY i.added_at DESC`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +213,7 @@ func (s *Store) MediaListItems(ctx context.Context, userID, listID int64, mediaT
 		args = append(args, mediaType)
 	}
 	query += " ORDER BY " + column + " " + order + ",added_at DESC"
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

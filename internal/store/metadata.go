@@ -71,14 +71,14 @@ func (s *Store) PutMetadata(ctx context.Context, kind string, id int, language s
 
 func (s *Store) GetMetadata(ctx context.Context, kind string, id int, language string) ([]byte, error) {
 	var b []byte
-	err := s.DB.QueryRowContext(ctx, "SELECT payload FROM metadata WHERE media_type=? AND tmdb_id=? AND language=?", kind, id, NormalizeLanguage(language)).Scan(&b)
+	err := s.db.QueryRowContext(ctx, "SELECT payload FROM metadata WHERE media_type=? AND tmdb_id=? AND language=?", kind, id, NormalizeLanguage(language)).Scan(&b)
 	return b, err
 }
 
 // LatestMetadata returns the newest document in any language.
 func (s *Store) LatestMetadata(ctx context.Context, kind string, id int) ([]byte, error) {
 	var payload []byte
-	err := s.DB.QueryRowContext(ctx, "SELECT payload FROM metadata WHERE media_type=? AND tmdb_id=? ORDER BY updated_at DESC LIMIT 1", kind, id).Scan(&payload)
+	err := s.db.QueryRowContext(ctx, "SELECT payload FROM metadata WHERE media_type=? AND tmdb_id=? ORDER BY updated_at DESC LIMIT 1", kind, id).Scan(&payload)
 	return payload, err
 }
 
@@ -121,7 +121,7 @@ func (s *Store) EpisodeSources(ctx context.Context) ([]MetadataDocument, error) 
 }
 
 func (s *Store) metadataDocuments(ctx context.Context, where string, args ...any) ([]MetadataDocument, error) {
-	rows, err := s.DB.QueryContext(ctx, "SELECT media_type,tmdb_id,language,payload FROM metadata WHERE "+where, args...)
+	rows, err := s.db.QueryContext(ctx, "SELECT media_type,tmdb_id,language,payload FROM metadata WHERE "+where, args...)
 	if err != nil {
 		return nil, err
 	}

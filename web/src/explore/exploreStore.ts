@@ -419,21 +419,18 @@ export function createExploreStore(options: {
 
   async function selectSearchType(kind: CatalogMediaType) {
     const { filters } = currentState();
-    const next = filters && filtersForKind(filters, kind, searchType.value);
-    searchType.value = kind;
-    await navigate({ filters: next });
+    await navigate({
+      kind,
+      filters: filters && filtersForKind(filters, kind, searchType.value),
+    });
   }
 
   async function setDownloadedOnly(value: boolean) {
-    if (downloadedOnly.value === value) return;
-    downloadedOnly.value = value;
-    await navigate();
+    if (downloadedOnly.value !== value) await navigate({ downloaded: value });
   }
 
   async function changeExploreSort(sort: ExploreSort) {
-    loadingMore.value = false;
-    exploreSort.value = sort;
-    await navigate();
+    await navigate({ sort });
   }
 
   watch(

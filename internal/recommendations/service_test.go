@@ -57,7 +57,7 @@ func TestRunHydratesCandidatesAndRecommendationsStayLocal(t *testing.T) {
 	}))
 	defer upstream.Close()
 	client := &tmdb.Client{BaseURL: upstream.URL, TTL: time.Hour, HTTP: upstream.Client(), Store: database, Log: slog.New(slog.NewTextHandler(os.Stderr, nil))}
-	service := New(database, client, slog.Default())
+	service := New(ctx, database, client, slog.Default())
 	status, started, err := service.RunAsync()
 	if err != nil || !started || status.State != "running" {
 		t.Fatalf("run did not start: %#v %v %v", status, started, err)
@@ -110,4 +110,37 @@ func completeShowJSON(id int, title string, genre int) string {
 func jsonNumber(value int) string {
 	encoded, _ := json.Marshal(value)
 	return string(encoded)
+}
+
+func TestInterruptedRunIsRepeated(t *testing.T) {
+	database := recommendationTestStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	user, _ := database.CreateFirstAdmin(ctx, "admin", "hash", "en-US")
+	if err := database.SetSystemListMembership(ctx, user.ID, "favorites", store.MediaListItem{MediaType: "movie", TMDBID: 1, Title: "Seed"}, true); err != nil {
+		t.Fatal(err)
+	}
+	asked := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(asked)
+		<-r.Context().Done()
+	}))
+	defer upstream.Close()
+	service := New(ctx, database, &tmdb.Client{BaseURL: upstream.URL, HTTP: upstream.Client(), Store: database, Log: slog.New(slog.DiscardHandler)}, slog.New(slog.DiscardHandler))
+	if _, _, err := service.RunAsync(); err != nil {
+		t.Fatal(err)
+	}
+	<-asked
+	cancel()
+	service.stopped()
+	last, err := database.LatestRecommendationRun(context.Background())
+	if err != nil || last.State == "running" || !runIsDue(last) {
+		t.Fatalf("interrupted run: %#v %v", last, err)
+	}
+	if _, started, err := service.RunAsync(); started || err == nil {
+		t.Fatal("a run began while stopping")
+	}
+	last.State, last.FinishedAt = "completed", time.Now().UTC().Format(time.RFC3339Nano)
+	if runIsDue(last) {
+		t.Fatal("a completed run is repeated at once")
+	}
 }

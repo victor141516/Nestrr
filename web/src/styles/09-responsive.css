@@ -119,15 +119,6 @@
   .empty-state {
     min-height: 260px;
   }
-  .library-page .section-heading {
-    align-items: flex-start;
-  }
-  .library-main > small {
-    display: none;
-  }
-  .library-list article {
-    min-height: 82px;
-  }
   .settings-card {
     padding: 1.1rem;
   }

@@ -24,7 +24,7 @@ func recommendationServer(t *testing.T) (*Server, store.User) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return newTestServer(Options{Store: database, Recommendations: recommendationservice.New(database, nil, slog.Default())}), user
+	return newTestServer(Options{Store: database, Recommendations: recommendationservice.New(t.Context(), database, nil, slog.New(slog.DiscardHandler))}), user
 }
 
 func TestRecommendationEndpointReadsOnlyLocalCatalog(t *testing.T) {

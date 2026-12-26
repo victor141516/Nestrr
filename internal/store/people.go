@@ -54,7 +54,7 @@ func (s *Store) SearchPeople(ctx context.Context, query string, limit int) ([]Pe
 	if limit <= 0 || limit > 30 {
 		limit = 12
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT tmdb_id,name,profile_path,known_for_department,popularity,adult
+	rows, err := s.db.QueryContext(ctx, `SELECT tmdb_id,name,profile_path,known_for_department,popularity,adult
 		FROM people
 		WHERE adult=0 AND instr(normalized_name,?)>0
 		ORDER BY CASE WHEN normalized_name=? THEN 0 WHEN substr(normalized_name,1,length(?))=? THEN 1 ELSE 2 END,
@@ -72,7 +72,7 @@ func (s *Store) PeopleByIDs(ctx context.Context, ids []int) ([]Person, error) {
 	if len(ids) == 0 {
 		return []Person{}, nil
 	}
-	rows, err := s.DB.QueryContext(ctx, "SELECT tmdb_id,name,profile_path,known_for_department,popularity,adult FROM people WHERE tmdb_id IN ("+placeholders(len(ids))+")", anySlice(ids)...)
+	rows, err := s.db.QueryContext(ctx, "SELECT tmdb_id,name,profile_path,known_for_department,popularity,adult FROM people WHERE tmdb_id IN ("+placeholders(len(ids))+")", anySlice(ids)...)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +121,7 @@ func (s *Store) PutPersonSearch(ctx context.Context, query, language string, peo
 func (s *Store) CachedPersonSearch(ctx context.Context, query, language string, maxAge time.Duration) ([]Person, bool, error) {
 	normalized := NormalizeName(query)
 	var fetched string
-	if err := s.DB.QueryRowContext(ctx, "SELECT fetched_at FROM person_searches WHERE normalized_query=? AND language=?", normalized, language).Scan(&fetched); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT fetched_at FROM person_searches WHERE normalized_query=? AND language=?", normalized, language).Scan(&fetched); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, false, nil
 		}
@@ -131,7 +131,7 @@ func (s *Store) CachedPersonSearch(ctx context.Context, query, language string, 
 	if err != nil || time.Since(fetchedAt) > maxAge {
 		return nil, false, nil
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT p.tmdb_id,p.name,p.profile_path,p.known_for_department,p.popularity,p.adult
+	rows, err := s.db.QueryContext(ctx, `SELECT p.tmdb_id,p.name,p.profile_path,p.known_for_department,p.popularity,p.adult
 		FROM person_search_results r JOIN people p ON p.tmdb_id=r.person_tmdb_id
 		WHERE r.normalized_query=? AND r.language=? ORDER BY r.result_order`, normalized, language)
 	if err != nil {

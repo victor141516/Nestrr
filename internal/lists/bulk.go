@@ -157,7 +157,7 @@ func (b *BulkImport) searchTMDB(ctx context.Context, title string) (catalog.Docu
 		if err != nil {
 			continue // the other language is only a help for later searches
 		}
-		if err := s.Store.PutMetadata(ctx, match.MediaType, match.ID, language, detail.Body); err != nil {
+		if err := s.Catalog.StoreDocument(ctx, store.CatalogKey{MediaType: match.MediaType, TMDBID: match.ID}, language, detail.Body); err != nil {
 			return match, false, err
 		}
 		document, ok := b.stored.add(store.MetadataDocument{MediaType: match.MediaType, TMDBID: match.ID, Language: language, Payload: detail.Body})

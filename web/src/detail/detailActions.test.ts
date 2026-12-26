@@ -94,11 +94,12 @@ describe("detail actions", () => {
       },
       "POST /lists/1/items": () => failure(500, "Storage is full"),
     });
-    await mountApp("/movie/1");
+    const { errors } = await mountApp("/movie/1");
     await fireEvent.click(
       await screen.findByRole("button", { name: "Favorites" }),
     );
     await screen.findByText("Storage is full");
+    expect(errors).toHaveBeenCalledTimes(1);
   });
 
   it("reports a failed metadata refresh", async () => {

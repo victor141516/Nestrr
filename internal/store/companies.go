@@ -49,7 +49,7 @@ func (s *Store) SearchCompanies(ctx context.Context, query string, limit int) ([
 	if limit <= 0 || limit > 30 {
 		limit = 12
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT tmdb_id,name,logo_path,origin_country FROM companies
+	rows, err := s.db.QueryContext(ctx, `SELECT tmdb_id,name,logo_path,origin_country FROM companies
 		WHERE instr(normalized_name,?)>0
 		ORDER BY CASE WHEN normalized_name=? THEN 0 WHEN substr(normalized_name,1,length(?))=? THEN 1 ELSE 2 END,name COLLATE NOCASE LIMIT ?`, normalized, normalized, normalized, normalized, limit)
 	if err != nil {
@@ -64,7 +64,7 @@ func (s *Store) CompaniesByIDs(ctx context.Context, ids []int) ([]Company, error
 	if len(ids) == 0 {
 		return []Company{}, nil
 	}
-	rows, err := s.DB.QueryContext(ctx, "SELECT tmdb_id,name,logo_path,origin_country FROM companies WHERE tmdb_id IN ("+placeholders(len(ids))+")", anySlice(ids)...)
+	rows, err := s.db.QueryContext(ctx, "SELECT tmdb_id,name,logo_path,origin_country FROM companies WHERE tmdb_id IN ("+placeholders(len(ids))+")", anySlice(ids)...)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +112,7 @@ func (s *Store) PutCompanySearch(ctx context.Context, query, language string, co
 func (s *Store) CachedCompanySearch(ctx context.Context, query, language string, maxAge time.Duration) ([]Company, bool, error) {
 	normalized := NormalizeName(query)
 	var fetched string
-	if err := s.DB.QueryRowContext(ctx, "SELECT fetched_at FROM company_searches WHERE normalized_query=? AND language=?", normalized, language).Scan(&fetched); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT fetched_at FROM company_searches WHERE normalized_query=? AND language=?", normalized, language).Scan(&fetched); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, false, nil
 		}
@@ -122,7 +122,7 @@ func (s *Store) CachedCompanySearch(ctx context.Context, query, language string,
 	if err != nil || time.Since(fetchedAt) > maxAge {
 		return nil, false, nil
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT c.tmdb_id,c.name,c.logo_path,c.origin_country FROM company_search_results r JOIN companies c ON c.tmdb_id=r.company_tmdb_id WHERE r.normalized_query=? AND r.language=? ORDER BY r.result_order`, normalized, language)
+	rows, err := s.db.QueryContext(ctx, `SELECT c.tmdb_id,c.name,c.logo_path,c.origin_country FROM company_search_results r JOIN companies c ON c.tmdb_id=r.company_tmdb_id WHERE r.normalized_query=? AND r.language=? ORDER BY r.result_order`, normalized, language)
 	if err != nil {
 		return nil, false, err
 	}

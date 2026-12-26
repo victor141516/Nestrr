@@ -32,7 +32,7 @@ func TestSharedMetadataReusesLocalizedDocumentAcrossUsers(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err := database.DB.QueryRow("SELECT count(*) FROM metadata WHERE media_type='movie' AND tmdb_id=42").Scan(&count); err != nil || count != 2 {
+	if err := database.db.QueryRow("SELECT count(*) FROM metadata WHERE media_type='movie' AND tmdb_id=42").Scan(&count); err != nil || count != 2 {
 		t.Fatalf("language variants were not independently shared: count=%d err=%v", count, err)
 	}
 	if err := database.DeleteUser(ctx, first.ID, second.ID); err != nil {
@@ -45,14 +45,14 @@ func TestSharedMetadataReusesLocalizedDocumentAcrossUsers(t *testing.T) {
 
 func TestStoreUsesWALWithMultipleConnections(t *testing.T) {
 	database := testStore(t)
-	if maximum := database.DB.Stats().MaxOpenConnections; maximum != 8 {
+	if maximum := database.db.Stats().MaxOpenConnections; maximum != 8 {
 		t.Fatalf("expected an eight-connection pool, got %d", maximum)
 	}
 	var journalMode string
-	if err := database.DB.QueryRow("PRAGMA journal_mode").Scan(&journalMode); err != nil || journalMode != "wal" {
+	if err := database.db.QueryRow("PRAGMA journal_mode").Scan(&journalMode); err != nil || journalMode != "wal" {
 		t.Fatalf("journal mode=%q err=%v", journalMode, err)
 	}
-	read, err := database.DB.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+	read, err := database.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestLegacyMetadataMigrationNormalizesAndKeepsNewestDocument(t *testing.T) {
 		t.Fatalf("migration selected wrong document: %s %v", payload, err)
 	}
 	var count int
-	if err := database.DB.QueryRow("SELECT count(*) FROM metadata WHERE media_type='movie' AND tmdb_id=7").Scan(&count); err != nil || count != 2 {
+	if err := database.db.QueryRow("SELECT count(*) FROM metadata WHERE media_type='movie' AND tmdb_id=7").Scan(&count); err != nil || count != 2 {
 		t.Fatalf("migration did not deduplicate normalized languages: count=%d err=%v", count, err)
 	}
 	hasUserID, err := database.tableHasColumn("metadata", "user_id")
@@ -123,7 +123,7 @@ func TestMoviesStoredBeforeTheirCompaniesAreIndexed(t *testing.T) {
 	if err := database.PutMetadata(ctx, "movie", 7, "es-ES", []byte(`{"id":7,"production_companies":[{"id":3,"name":"Studio"}]}`)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.DB.Exec("DELETE FROM app_state WHERE key='movie_companies_v1'"); err != nil {
+	if _, err := database.db.Exec("DELETE FROM app_state WHERE key='movie_companies_v1'"); err != nil {
 		t.Fatal(err)
 	}
 	database.Close()

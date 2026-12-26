@@ -23,7 +23,7 @@ func anySlice[T any](values []T) []any {
 
 // queryIDs runs a query whose only column is an identifier.
 func (s *Store) queryIDs(ctx context.Context, query string, args ...any) ([]int, error) {
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

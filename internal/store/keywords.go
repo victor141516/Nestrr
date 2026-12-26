@@ -70,7 +70,7 @@ func (s *Store) putKeywords(ctx context.Context, keywords []Keyword, stamp strin
 // time if it never was.
 func (s *Store) KeywordCatalogUpdatedAt(ctx context.Context) (time.Time, error) {
 	var raw string
-	err := s.DB.QueryRowContext(ctx, "SELECT value FROM app_state WHERE key=?", keywordCatalogStamp).Scan(&raw)
+	err := s.db.QueryRowContext(ctx, "SELECT value FROM app_state WHERE key=?", keywordCatalogStamp).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return time.Time{}, nil
 	}
@@ -97,7 +97,7 @@ func (s *Store) searchKeywords(ctx context.Context, normalized string, limit int
 	if normalized == "" || limit <= 0 {
 		return []Keyword{}, nil
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT tmdb_id,name FROM keywords WHERE name<>'' AND `+where+` ORDER BY normalized_name,tmdb_id LIMIT ?`, append(args, limit)...)
+	rows, err := s.db.QueryContext(ctx, `SELECT tmdb_id,name FROM keywords WHERE name<>'' AND `+where+` ORDER BY normalized_name,tmdb_id LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +110,7 @@ func (s *Store) KeywordsByIDs(ctx context.Context, ids []int) ([]Keyword, error)
 	if len(ids) == 0 {
 		return []Keyword{}, nil
 	}
-	rows, err := s.DB.QueryContext(ctx, "SELECT tmdb_id,name FROM keywords WHERE tmdb_id IN ("+placeholders(len(ids))+")", anySlice(ids)...)
+	rows, err := s.db.QueryContext(ctx, "SELECT tmdb_id,name FROM keywords WHERE tmdb_id IN ("+placeholders(len(ids))+")", anySlice(ids)...)
 	if err != nil {
 		return nil, err
 	}

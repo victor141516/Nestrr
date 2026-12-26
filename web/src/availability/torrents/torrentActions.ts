@@ -55,7 +55,7 @@ export function createTorrentActions(options: {
     force,
     forcing,
     openSearch,
-    refresh: toast.guard(refresh),
+    refresh,
     search,
   };
 }

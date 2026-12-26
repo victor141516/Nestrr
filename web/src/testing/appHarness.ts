@@ -4,7 +4,7 @@ import { vi } from "vitest";
 import App from "../App.vue";
 import { router as applicationRouter } from "../app/router";
 import { clearSession } from "../shared/api/session";
-import { createToast, toastKey } from "../shared/toast";
+import { createToast, reportErrors, toastKey } from "../shared/toast";
 
 export type BackendRequest = {
   method: string;
@@ -12,6 +12,7 @@ export type BackendRequest = {
   params: URLSearchParams;
   body: any;
   signal?: AbortSignal | null;
+  token: string;
 };
 type Reply = unknown | Response | Promise<unknown>;
 type Handler = Reply | ((request: BackendRequest) => Reply);
@@ -117,6 +118,7 @@ export function fakeBackend(overrides: Record<string, Handler> = {}) {
         params: url.searchParams,
         body: init.body ? JSON.parse(String(init.body)) : undefined,
         signal: init.signal,
+        token: (new Headers(init.headers).get("Authorization") || "").slice(7),
       };
       requests.push(request);
       const handler = handlers[`${request.method} ${request.path}`];
@@ -146,13 +148,16 @@ export async function mountApp(path: string) {
   });
   await router.push(path);
   await router.isReady();
+  const toast = createToast();
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
   const view = render(App, {
     global: {
       plugins: [router],
-      provide: { [toastKey as symbol]: createToast() },
+      provide: { [toastKey as symbol]: toast },
+      config: { errorHandler: reportErrors(toast) },
     },
   });
-  return { router, view };
+  return { errors, router, view };
 }
 
 export function resetApp() {

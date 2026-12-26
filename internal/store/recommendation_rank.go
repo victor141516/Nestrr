@@ -51,7 +51,7 @@ func (s *Store) CatalogFeaturesForKeys(ctx context.Context, keys []CatalogKey) (
 			{"director", "SELECT media_tmdb_id,person_tmdb_id FROM media_credits WHERE media_type=? AND media_tmdb_id IN (" + listed + ") AND credit_kind='crew' AND job IN ('Director','Creator') GROUP BY media_tmdb_id,person_tmdb_id"},
 		}
 		for _, definition := range queries {
-			rows, err := s.DB.QueryContext(ctx, definition.query, args...)
+			rows, err := s.db.QueryContext(ctx, definition.query, args...)
 			if err != nil {
 				return nil, err
 			}
@@ -88,7 +88,7 @@ func (s *Store) CatalogFeaturesForKeys(ctx context.Context, keys []CatalogKey) (
 func (s *Store) FeatureDocumentFrequencies(ctx context.Context, mediaType string, preferences []FeaturePreference) (map[FeatureKey]int, int, error) {
 	frequencies := map[FeatureKey]int{}
 	var documents int
-	if err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM catalog_media WHERE media_type=?", mediaType).Scan(&documents); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM catalog_media WHERE media_type=?", mediaType).Scan(&documents); err != nil {
 		return nil, 0, err
 	}
 	grouped := map[string][]int{}
@@ -113,7 +113,7 @@ func (s *Store) FeatureDocumentFrequencies(ctx context.Context, mediaType string
 		for _, id := range ids {
 			args = append(args, id)
 		}
-		rows, err := s.DB.QueryContext(ctx, fmt.Sprintf(queries[family], listed), args...)
+		rows, err := s.db.QueryContext(ctx, fmt.Sprintf(queries[family], listed), args...)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -139,7 +139,7 @@ func (s *Store) RankedRecommendationCandidates(ctx context.Context, userID int64
 	if limit <= 0 {
 		limit = 600
 	}
-	connection, err := s.DB.Conn(ctx)
+	connection, err := s.db.Conn(ctx)
 	if err != nil {
 		return nil, err
 	}

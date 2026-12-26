@@ -82,7 +82,7 @@ watch(
     </div>
     <ExploreToolbar
       v-model:query="query"
-      v-model:sort="exploreSort"
+      :sort="exploreSort"
       :search-type="searchType"
       :downloaded-only="downloadedOnly"
       :busy="busy"

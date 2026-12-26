@@ -15,6 +15,7 @@ import (
 const (
 	weeklyInterval   = 7 * 24 * time.Hour
 	hydrationWorkers = 6
+	requestPace      = 60 * time.Millisecond
 )
 
 type SignalCounts struct {
@@ -61,24 +62,21 @@ type Service struct {
 	running           bool
 	status            RunStatus
 	runs              sync.WaitGroup
-	root              context.Context
+	ctx               context.Context // of every run
 	limiter           *time.Ticker
 	lastStatusPersist time.Time
 }
 
-func New(database *store.Store, client *tmdb.Client, log *slog.Logger) *Service {
-	return &Service{Store: database, TMDB: client, Log: log}
+// New returns a service whose runs end with the context.
+func New(ctx context.Context, database *store.Store, client *tmdb.Client, log *slog.Logger) *Service {
+	return &Service{Store: database, TMDB: client, Log: log, ctx: ctx, limiter: time.NewTicker(requestPace)}
 }
 
-// Run rebuilds the catalogue whenever it is due, until the context ends and the
-// current run has stopped.
-func (s *Service) Run(ctx context.Context) {
-	limiter := time.NewTicker(60 * time.Millisecond)
-	defer limiter.Stop()
-	s.mu.Lock()
-	s.root, s.limiter = ctx, limiter
-	s.mu.Unlock()
-	defer s.runs.Wait()
+// Run rebuilds the catalogue whenever it is due, until the context of the
+// service ends and the current run has stopped.
+func (s *Service) Run() {
+	ctx := s.ctx
+	defer s.stopped()
 	check := time.NewTimer(30 * time.Second)
 	defer check.Stop()
 	for {
@@ -97,16 +95,18 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-func runIsDue(run store.RecommendationRunRecord) bool {
-	if run.State == "running" {
-		return true
-	}
-	stamp := run.FinishedAt
-	if stamp == "" {
-		stamp = run.UpdatedAt
-	}
-	parsed, err := time.Parse(time.RFC3339Nano, stamp)
-	return err != nil || time.Since(parsed) >= weeklyInterval
+// stopped waits for the current run. Whoever is starting one holds the lock, so
+// none can begin afterwards.
+func (s *Service) stopped() {
+	s.mu.Lock()
+	s.mu.Unlock() //nolint:staticcheck // only waits for RunAsync
+	s.runs.Wait()
+}
+
+// runIsDue tells whether the last run is old, or did not get to the end.
+func runIsDue(last store.RecommendationRunRecord) bool {
+	finished, err := time.Parse(time.RFC3339Nano, last.FinishedAt)
+	return last.State != "completed" || err != nil || time.Since(finished) >= weeklyInterval
 }
 
 // RunAsync starts a run, unless there is one already.
@@ -116,9 +116,9 @@ func (s *Service) RunAsync() (RunStatus, bool, error) {
 	if s.running {
 		return s.status, false, nil
 	}
-	ctx := s.root
-	if ctx == nil {
-		ctx = context.Background()
+	ctx := s.ctx
+	if ctx.Err() != nil {
+		return RunStatus{}, false, ctx.Err()
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	status := RunStatus{State: "running", Phase: "signals", StartedAt: now, UpdatedAt: now}

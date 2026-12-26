@@ -17,7 +17,7 @@ const { loadEpisodes, seasons, summary, toggle } =
   injectRequired(detailKey).seasons;
 const progress = injectRequired(progressKey);
 const lists = injectRequired(listsKey);
-const { flash, guard } = injectRequired(toastKey);
+const { flash } = injectRequired(toastKey);
 
 const stateIcons = {
   complete: "checked",
@@ -39,18 +39,19 @@ function stateLabel({
 }
 
 // Finishing a show also moves it between the system lists.
-const setEpisodeWatched = guard(async (episode: Episode, watched: boolean) => {
+async function setEpisodeWatched(episode: Episode, watched: boolean) {
   await progress.setEpisodeWatched(episode, watched);
   await lists.load();
   flash(t(watched ? "markedWatched" : "markedUnwatched"));
-});
-const setSeasonWatched = guard(async (view: SeasonView) => {
+}
+
+async function setSeasonWatched(view: SeasonView) {
   await loadEpisodes(view);
   if (!view.episodes.length) return;
   await progress.setEpisodesWatched(view.episodes);
   await lists.load();
   flash(t("seasonMarkedWatched"));
-});
+}
 </script>
 
 <template>

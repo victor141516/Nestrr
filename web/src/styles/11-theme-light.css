@@ -95,8 +95,7 @@ html[data-theme="light"] .panel-title > span,
 html[data-theme="light"] .dialog-icon,
 html[data-theme="light"] .torrent-icon,
 html[data-theme="light"] .compact-filter-grid .filter-card legend > svg,
-html[data-theme="light"] .filter-card legend > span,
-html[data-theme="light"] .file-placeholder {
+html[data-theme="light"] .filter-card legend > span {
   background: var(--panel-2);
   color: var(--accent);
 }
@@ -132,8 +131,6 @@ html[data-theme="light"] .torrent-filters,
 html[data-theme="light"] .torrent-results article,
 html[data-theme="light"] .download-menu summary,
 html[data-theme="light"] .download-menu :is(a, button),
-html[data-theme="light"] .library-list > a.actionable:hover,
-html[data-theme="light"] .library-title span,
 html[data-theme="light"] .custom-list-menu > div,
 html[data-theme="light"] .torrent-send-popover button:hover {
   background: var(--panel-2);

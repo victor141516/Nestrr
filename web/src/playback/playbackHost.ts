@@ -131,6 +131,7 @@ export function createPlaybackHost(options: {
       renewals?: number;
     },
   ) {
+    cancelAutoplay();
     const known = progress.progressFor(playable.kind, playable.item.id);
     const params = playerContext(playable, known);
     for (const [name, value] of Object.entries(extra.params || {}))
@@ -337,8 +338,10 @@ export function createPlaybackHost(options: {
     const saved = await saveEvent(event, current, qualified);
     // The server's answer is recorded even when the player has moved on.
     if (saved) {
+      const known = progress.progressFor(current.kind, current.item.id);
       progress.upsert(saved);
-      if (saved.watched) await lists.load().catch(() => {});
+      // Finishing a title moves it between the system lists.
+      if (saved.watched && !known?.watched) await lists.load().catch(() => {});
     }
     if (player.value !== current) return;
     if (saved) gate = { ...gate, hadProgress: saved.started };
@@ -412,7 +415,7 @@ export function createPlaybackHost(options: {
     autoplay,
     cancelAutoplay,
     close,
-    createWatchParty: toast.guard(createWatchParty),
+    createWatchParty,
     download,
     onPlayerEvent,
     play,

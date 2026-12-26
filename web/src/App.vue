@@ -15,9 +15,7 @@ import { useSessionBootstrap } from "./app/session/useSessionBootstrap";
 import { session } from "./shared/api/session";
 import { rottenTomatoesKey } from "./shared/features";
 import { t } from "./shared/i18n";
-import { injectRequired } from "./shared/inject";
 import { applyAccentColor, listenForSystemTheme } from "./shared/theme";
-import { toastKey } from "./shared/toast";
 import AppIcon from "./shared/ui/AppIcon.vue";
 import { useTelevisionNavigation } from "./television/useTelevisionNavigation";
 
@@ -30,7 +28,7 @@ const {
   needsBootstrap,
   rottenTomatoesEnabled,
   stopImpersonation,
-} = useSessionBootstrap(injectRequired(toastKey));
+} = useSessionBootstrap();
 provide(rottenTomatoesKey, rottenTomatoesEnabled);
 
 /** Until there is something to show: the sign-in form or the first page. */

@@ -8,9 +8,3 @@ func (s *Store) PutImageAsset(ctx context.Context, sourceURL, localName, content
 		content_type=excluded.content_type,fetched_at=excluded.fetched_at`, sourceURL, localName, contentType, now())
 	return err
 }
-
-func (s *Store) ImageAsset(ctx context.Context, sourceURL string) (string, string, error) {
-	var name, contentType string
-	err := s.DB.QueryRowContext(ctx, "SELECT local_name,content_type FROM image_assets WHERE source_url=?", sourceURL).Scan(&name, &contentType)
-	return name, contentType, err
-}

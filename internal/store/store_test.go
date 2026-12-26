@@ -244,3 +244,22 @@ func TestShowCreditsKeepItsCreators(t *testing.T) {
 		t.Fatalf("features = %#v, %v", got, err)
 	}
 }
+
+func TestPruningKeepsUsableSessions(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	user, _ := s.CreateFirstAdmin(ctx, "admin", "hash", "en-US")
+	for name, expires := range map[string]time.Duration{"live": time.Hour, "just-expired": -time.Hour, "old": -240 * time.Hour} {
+		if err := s.SaveRefresh(ctx, RefreshSession{ID: name, TokenHash: name, UserID: user.ID, ExpiresAt: timestamp(time.Now().Add(expires))}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.PruneRefreshSessions(ctx, time.Now().Add(-7*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for name, kept := range map[string]bool{"live": true, "just-expired": true, "old": false} {
+		if _, err := s.RefreshByHash(ctx, name); (err == nil) != kept {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

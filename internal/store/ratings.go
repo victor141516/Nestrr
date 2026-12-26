@@ -27,7 +27,7 @@ func (s *Store) PutExternalRating(ctx context.Context, rating ExternalRating) er
 func (s *Store) GetExternalRating(ctx context.Context, mediaType string, tmdbID int) (ExternalRating, error) {
 	var rating ExternalRating
 	var found int
-	err := s.DB.QueryRowContext(ctx, `SELECT media_type,tmdb_id,rotten_tomatoes_score,found,provider,fetched_at
+	err := s.db.QueryRowContext(ctx, `SELECT media_type,tmdb_id,rotten_tomatoes_score,found,provider,fetched_at
 		FROM external_ratings WHERE media_type=? AND tmdb_id=?`, mediaType, tmdbID).Scan(
 		&rating.MediaType, &rating.TMDBID, &rating.RottenTomatoesScore, &found, &rating.Provider, &rating.FetchedAt)
 	rating.Found = found != 0

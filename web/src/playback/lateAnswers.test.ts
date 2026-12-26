@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor } from "@testing-library/vue";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   availabilityStream,
   deferred,
@@ -87,7 +87,10 @@ describe("answers that arrive after the player moved on", () => {
         failure(502, "The adjacent episode could not be resolved."),
     });
     sendPlayerEvent("next-requested");
-    await screen.findByText("The adjacent episode could not be resolved.");
+    // Queried by role: only what is actually displayed is accessible.
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "The adjacent episode could not be resolved.",
+    );
     expect(playerParams()!.get("contentId")).toBe("episode:711");
   });
 
@@ -161,5 +164,64 @@ describe("answers that arrive after the player moved on", () => {
     await settled();
     expect(backend.sent("POST", "/playback/grant")).toHaveLength(1);
     await fireEvent.scroll(window);
+  });
+
+  it("drops the autoplay countdown when another episode is opened", async () => {
+    const watched = {
+      ...savedMovie,
+      mediaType: "episode",
+      tmdbId: 711,
+      showTmdbId: 7,
+      watched: true,
+    };
+    const { backend } = await open("/tv/7?season=1&episode=1&play=1", {
+      "POST /playback/events": ({ body }: BackendRequest) =>
+        body.tmdbId === 711 ? watched : {},
+      "POST /playback/navigation": ({ body }: BackendRequest) => ({
+        showId: 7,
+        showName: "Saga",
+        item: {
+          id: 711 + body.episode,
+          season_number: 1,
+          episode_number: body.episode + 1,
+        },
+        availability: { available: true },
+      }),
+    });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    sendPlayerEvent("ended");
+    await vi.waitFor(() =>
+      expect(document.querySelector(".autoplay")).toBeTruthy(),
+    );
+    sendPlayerEvent("next-requested");
+    await vi.waitFor(() =>
+      expect(playerParams()!.get("contentId")).toBe("episode:712"),
+    );
+    expect(document.querySelector(".autoplay")).toBeNull();
+    vi.advanceTimersByTime(6_000);
+    await settled();
+    expect(backend.sent("POST", "/playback/navigation")).toHaveLength(1);
+  });
+
+  it("reloads the lists only when the title becomes watched", async () => {
+    let watched = false;
+    const { backend } = await open("/movie/1?play=1", {
+      "POST /playback/events": () => ({ ...savedMovie, watched }),
+    });
+    const events = () => backend.sent("POST", "/playback/events").length;
+    const before = backend.sent("GET", "/lists").length;
+    const beat = async () => {
+      const sent = events();
+      sendPlayerEvent("heartbeat");
+      await waitFor(() => expect(events()).toBe(sent + 1));
+      await settled();
+    };
+    await beat();
+    expect(backend.sent("GET", "/lists")).toHaveLength(before);
+    watched = true;
+    await beat();
+    await beat();
+    await beat();
+    expect(backend.sent("GET", "/lists")).toHaveLength(before + 1);
   });
 });

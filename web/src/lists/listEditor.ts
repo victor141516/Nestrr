@@ -1,7 +1,6 @@
 import { ref, type InjectionKey } from "vue";
 import type { RouteLocationNormalizedLoaded, Router } from "vue-router";
 import { listIdFromPath } from "../shared/routes";
-import type { Toast } from "../shared/toast";
 import type { ListsStore } from "./listsStore";
 import type { MediaList } from "./mediaLists";
 
@@ -13,9 +12,8 @@ export function createListEditor(options: {
   router: Router;
   route: RouteLocationNormalizedLoaded;
   lists: ListsStore;
-  toast: Toast;
 }) {
-  const { router, route, lists, toast } = options;
+  const { router, route, lists } = options;
   const edit = ref<ListEdit | null>(null);
 
   function create() {
@@ -45,7 +43,7 @@ export function createListEditor(options: {
     close();
   }
 
-  return { change, close, create, edit, save: toast.guard(save) };
+  return { change, close, create, edit, save };
 }
 
 export type ListEditor = ReturnType<typeof createListEditor>;

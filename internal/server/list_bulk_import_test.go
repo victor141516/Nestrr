@@ -53,10 +53,10 @@ func TestBulkImportStreamsDatabaseTMDBAndMissingResults(t *testing.T) {
 			_, _ = io.WriteString(w, `{"results":[]}`)
 		case "/movie/900":
 			if r.URL.Query().Get("language") == "es-ES" {
-				_, _ = io.WriteString(w, `{"id":900,"title":"Película nueva","original_title":"Brand New Movie","poster_path":"/new.jpg","runtime":101}`)
+				_, _ = io.WriteString(w, `{"id":900,"title":"Película nueva","original_title":"Brand New Movie","poster_path":"/new.jpg","runtime":101,"production_companies":[{"id":9,"name":"Studio"}]}`)
 				return
 			}
-			_, _ = io.WriteString(w, `{"id":900,"title":"Brand New Movie","original_title":"Brand New Movie","poster_path":"/new.jpg","runtime":101}`)
+			_, _ = io.WriteString(w, `{"id":900,"title":"Brand New Movie","original_title":"Brand New Movie","poster_path":"/new.jpg","runtime":101,"production_companies":[{"id":9,"name":"Studio"}]}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -124,6 +124,9 @@ func TestBulkImportStreamsDatabaseTMDBAndMissingResults(t *testing.T) {
 	}
 	if _, err := database.GetMetadata(ctx, "movie", 900, "es-ES"); err != nil {
 		t.Fatalf("localized TMDB metadata was not cached: %v", err)
+	}
+	if media, err := database.LocalMediaForCompanies(ctx, "es-ES", "movie", []int{9}); err != nil || len(media) != 1 {
+		t.Fatalf("the companies of the imported movie are unknown: %v %v", media, err)
 	}
 
 }
