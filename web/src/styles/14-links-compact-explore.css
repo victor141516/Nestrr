@@ -7,7 +7,6 @@ button svg,
 a svg,
 summary svg,
 .facts svg,
-.availability-line svg,
 .inline-message svg {
   flex: 0 0 auto;
 }
@@ -17,7 +16,6 @@ summary svg,
 .mobile-nav a,
 .user-menu a,
 .facts span,
-.availability-line,
 .inline-message,
 .filter-actions button,
 .load-more button {
@@ -317,9 +315,6 @@ summary svg,
   }
   .media-card > b {
     font-size: 0.86rem;
-  }
-  .detail-state-grid {
-    grid-template-columns: 1fr;
   }
   .episodes article {
     grid-template-columns: 72px minmax(0, 1fr);

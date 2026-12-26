@@ -49,10 +49,6 @@ export function isTorrentDownloaded(state: string) {
   ].includes(state);
 }
 
-export function isTorrentStalled(state: string) {
-  return state === "stalledDL";
-}
-
 export function isTorrentForceable(state: string) {
   return state === "stalledDL" || state === "queuedDL";
 }

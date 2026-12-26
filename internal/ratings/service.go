@@ -464,6 +464,7 @@ func (s *Service) resolveOMDb(ctx context.Context, imdbID string) (score int, fo
 		if strings.Contains(strings.ToLower(doc.Error), "limit") {
 			return 0, false, false, errors.New(doc.Error)
 		}
+		s.warn("OMDb rejected a title", "omdb", "", fmt.Errorf("%s: %s", imdbID, doc.Error))
 		return 0, false, false, nil
 	}
 	for _, rating := range doc.Ratings {

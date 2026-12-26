@@ -12,7 +12,7 @@ import (
 )
 
 func (s *Service) hydratePending(ctx context.Context, runID int64) error {
-	keys, err := s.Store.PendingRecommendationCandidates(ctx, 0)
+	keys, err := s.Store.PendingRecommendationCandidates(ctx)
 	if err != nil {
 		return err
 	}

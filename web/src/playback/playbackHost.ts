@@ -207,10 +207,15 @@ export function createPlaybackHost(options: {
     await router.push(playerRoute(playable, room.roomId));
   }
 
-  /** Takes the player away without touching the route. */
-  function dismiss() {
+  /** Forgets a player that has been asked for but is not open yet. */
+  function cancelOpening() {
     openings.invalidate();
     openingKey = "";
+  }
+
+  /** Takes the player away without touching the route. */
+  function dismiss() {
+    cancelOpening();
     cancelAutoplay();
     player.value = null;
   }
@@ -367,7 +372,9 @@ export function createPlaybackHost(options: {
 
   function requestedMovie(): Playable | null {
     const item = catalog.movie.value;
-    return item && { kind: "movie", item };
+    // The catalog still holds the previous title while a page is entered.
+    if (!item || route.path !== `/movie/${item.id}`) return null;
+    return { kind: "movie", item };
   }
 
   function requestedEpisode(): Playable | null {
@@ -376,7 +383,8 @@ export function createPlaybackHost(options: {
     const item = catalog.seasons.value
       .find((view) => view.season.season_number === season)
       ?.episodes.find((episode) => episode.episode_number === number);
-    return item ? { kind: "episode", item } : null;
+    if (!item || route.path !== `/tv/${item.showId}`) return null;
+    return { kind: "episode", item };
   }
 
   function restore() {
@@ -407,6 +415,8 @@ export function createPlaybackHost(options: {
       `${playableKey(requested.value)}:${requested.value.roomId}`,
     restore,
   );
+  // It was asked for on the page that is being left.
+  watch(() => route.path, cancelOpening);
   watch(wantsPlayback, (wanted) => {
     if (!wanted) dismiss();
   });

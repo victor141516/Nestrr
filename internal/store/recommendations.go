@@ -50,12 +50,9 @@ func (s *Store) AddRecommendationCandidates(ctx context.Context, keys []CatalogK
 	return added, nil
 }
 
-func (s *Store) PendingRecommendationCandidates(ctx context.Context, limit int) ([]CatalogKey, error) {
-	if limit <= 0 {
-		limit = 100000
-	}
+func (s *Store) PendingRecommendationCandidates(ctx context.Context) ([]CatalogKey, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT media_type,tmdb_id FROM recommendation_candidates
-		WHERE status IN ('pending','failed') AND attempts<4 ORDER BY discovered_at,media_type,tmdb_id LIMIT ?`, limit)
+		WHERE status IN ('pending','failed') AND attempts<4 ORDER BY discovered_at,media_type,tmdb_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -110,24 +107,23 @@ func (s *Store) RecommendationCandidateCounts(ctx context.Context) (map[string]i
 	return counts, rows.Err()
 }
 
-func (s *Store) RecommendationDiscoveryPage(ctx context.Context, mediaType, signalType string, signalID int, sortBy string) (int, error) {
+// discoverySort is how titles are discovered. It is part of the key of a cursor,
+// since a page means nothing in another order.
+const discoverySort = "popularity.desc"
+
+// RecommendationDiscoveryPage returns the next page to look at, from 1.
+func (s *Store) RecommendationDiscoveryPage(ctx context.Context, mediaType, signalType string, signalID int) (int, error) {
 	var page int
-	err := s.db.QueryRowContext(ctx, `SELECT next_page FROM recommendation_discovery_cursors WHERE media_type=? AND signal_type=? AND signal_id=? AND sort_by=?`, mediaType, signalType, signalID, sortBy).Scan(&page)
+	err := s.db.QueryRowContext(ctx, `SELECT next_page FROM recommendation_discovery_cursors WHERE media_type=? AND signal_type=? AND signal_id=? AND sort_by=?`, mediaType, signalType, signalID, discoverySort).Scan(&page)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 1, nil
-	}
-	if page < 1 {
-		page = 1
 	}
 	return page, err
 }
 
-func (s *Store) SetRecommendationDiscoveryPage(ctx context.Context, mediaType, signalType string, signalID int, sortBy string, nextPage int) error {
-	if nextPage < 1 || nextPage > 500 {
-		nextPage = 1
-	}
+func (s *Store) SetRecommendationDiscoveryPage(ctx context.Context, mediaType, signalType string, signalID, nextPage int) error {
 	_, err := s.exec(ctx, `INSERT INTO recommendation_discovery_cursors(media_type,signal_type,signal_id,sort_by,next_page,updated_at)
-		VALUES(?,?,?,?,?,?) ON CONFLICT(media_type,signal_type,signal_id,sort_by) DO UPDATE SET next_page=excluded.next_page,updated_at=excluded.updated_at`, mediaType, signalType, signalID, sortBy, nextPage, now())
+		VALUES(?,?,?,?,?,?) ON CONFLICT(media_type,signal_type,signal_id,sort_by) DO UPDATE SET next_page=excluded.next_page,updated_at=excluded.updated_at`, mediaType, signalType, signalID, discoverySort, nextPage, now())
 	return err
 }
 

@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   availabilityStream,
+  deferred,
   fakeBackend,
   mountApp,
   playable,
@@ -68,6 +69,73 @@ describe("playback", () => {
       playbackToken: "grant",
     });
     await waitFor(() => expect(router.currentRoute.value.query.play).toBe("1"));
+  });
+
+  it("does not open a title over the page that replaced it", async () => {
+    const grant = deferred();
+    const backend = fakeBackend({
+      ...catalog,
+      "GET /catalog/movie/2": { id: 2, title: "Beta" },
+      "POST /playback/grant": () => grant.promise,
+    });
+    const { router } = await mountApp("/movie/1");
+    await fireEvent.click(await screen.findByRole("button", { name: "Play" }));
+    await waitFor(() =>
+      expect(backend.sent("POST", "/playback/grant")).toHaveLength(1),
+    );
+    await router.push("/movie/2");
+    await screen.findByRole("heading", { name: "Beta" });
+    grant.resolve(playable({ kind: "movie", tmdbId: 1 }));
+    await settled();
+    expect(player()).toBeNull();
+    expect(router.currentRoute.value.fullPath).toBe("/movie/2");
+  });
+
+  it("opens the episode another page links to", async () => {
+    const backend = fakeBackend(catalog);
+    const { router } = await mountApp("/movie/1");
+    await screen.findByRole("heading", { name: "Alpha" });
+    await router.push("/tv/7?season=1&episode=2&play=1");
+    await waitFor(() =>
+      expect(playerParams()?.get("contentId")).toBe("episode:712"),
+    );
+    expect(backend.sent("POST", "/playback/grant")).toHaveLength(1);
+  });
+
+  it("plays an episode from its row, then the next and the previous one", async () => {
+    fakeBackend({
+      ...catalog,
+      "POST /playback/navigation": ({ body }: BackendRequest) => {
+        const episode = body.direction === "next" ? 2 : 1;
+        return {
+          showId: 7,
+          showName: "Saga",
+          item: {
+            id: 710 + episode,
+            season_number: 1,
+            episode_number: episode,
+          },
+          availability: { available: true },
+        };
+      },
+    });
+    const { router } = await mountApp("/tv/7?season=1");
+    await fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Play" }))[0]!,
+    );
+    const plays = (id: number, episode: string) =>
+      waitFor(() => {
+        expect(playerParams()?.get("contentId")).toBe(`episode:${id}`);
+        expect(router.currentRoute.value.query).toMatchObject({
+          play: "1",
+          episode,
+        });
+      });
+    await plays(711, "1");
+    sendPlayerEvent("next-requested");
+    await plays(712, "2");
+    sendPlayerEvent("previous-requested");
+    await plays(711, "1");
   });
 
   it("restores a movie from the URL without pushing another entry", async () => {

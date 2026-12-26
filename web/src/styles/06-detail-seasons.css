@@ -45,31 +45,6 @@
   color: #bac2cc;
   line-height: 1.65;
 }
-.detail-state-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(150px, 230px));
-  gap: 0.7rem;
-  margin: 1.3rem 0;
-}
-.state-card {
-  display: grid;
-  gap: 0.25rem;
-  padding: 0.8rem;
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  background: rgba(9, 15, 24, 0.83);
-}
-.state-card small {
-  text-transform: uppercase;
-  font-size: 0.62rem;
-  letter-spacing: 0.1em;
-}
-.state-card.good b {
-  color: var(--mint);
-}
-.state-card.muted b {
-  color: #a4adba;
-}
 .detail-actions {
   margin-top: 0.5rem;
 }
@@ -79,9 +54,6 @@
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
-}
-.watched-toggle {
-  margin-top: 0.8rem;
 }
 .download-menu {
   position: relative;

@@ -84,9 +84,6 @@
     display: block;
     padding: 1rem;
   }
-  .auth-copy {
-    display: none;
-  }
   .auth-card {
     margin: 10vh auto 0;
     padding: 1.5rem;
@@ -109,9 +106,6 @@
   }
   .badge {
     font-size: 0.58rem;
-  }
-  .switch-label span {
-    font-size: 0.75rem;
   }
   .search-page h1 {
     font-size: 2.5rem;
@@ -180,9 +174,6 @@
     overflow: hidden;
     -webkit-line-clamp: 4;
     -webkit-box-orient: vertical;
-  }
-  .detail-state-grid {
-    grid-template-columns: 1fr 1fr;
   }
   .detail-actions {
     display: grid;

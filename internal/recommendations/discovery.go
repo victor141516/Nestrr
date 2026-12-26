@@ -72,7 +72,7 @@ func (s *Service) discoverTask(ctx context.Context, task discoveryTask) ([]store
 	if task.MediaType == "tv" && (task.SignalType == "actor" || task.SignalType == "director") {
 		return s.discoverPersonTV(ctx, task)
 	}
-	cursor, err := s.Store.RecommendationDiscoveryPage(ctx, task.MediaType, task.SignalType, task.SignalID, "popularity.desc")
+	cursor, err := s.Store.RecommendationDiscoveryPage(ctx, task.MediaType, task.SignalType, task.SignalID)
 	if err != nil {
 		return nil, err
 	}
@@ -113,13 +113,10 @@ func (s *Service) discoverTask(ctx context.Context, task discoveryTask) ([]store
 		}
 	}
 	next := cursor + 1
-	if cursor == 1 {
-		next = 2
-	}
 	if next > lastTotalPages || next > 500 {
 		next = 1
 	}
-	if err := s.Store.SetRecommendationDiscoveryPage(ctx, task.MediaType, task.SignalType, task.SignalID, "popularity.desc", next); err != nil {
+	if err := s.Store.SetRecommendationDiscoveryPage(ctx, task.MediaType, task.SignalType, task.SignalID, next); err != nil {
 		return nil, err
 	}
 	return keys, nil

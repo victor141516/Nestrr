@@ -245,6 +245,11 @@ export function createExploreStore(options: {
     const state = parseExploreQuery(route.query);
     adoptState(state, latest);
     const language = userLanguage();
+    // An open panel has to offer the genres of the media type on screen.
+    if (filterPanelOpen.value)
+      filterOptions.ensure(state.kind, language).catch((reason) => {
+        if (latest.isLatest()) error.value = errorMessage(reason);
+      });
     const key = resultCacheKey(state, language);
     // Text search is progressively enhanced: SQLite has already supplied a
     // usable collection. During TMDB reconciliation there must be no cache
@@ -436,7 +441,9 @@ export function createExploreStore(options: {
   watch(
     () => route.path === "/" && route.fullPath,
     (current, previous) => {
-      if (current && previous) void loadFromURL();
+      // A search still being typed must not bring the user back here.
+      if (!current) liveSearch.cancel();
+      else if (previous) void loadFromURL();
     },
   );
 

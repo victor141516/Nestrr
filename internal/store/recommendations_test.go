@@ -78,13 +78,13 @@ func TestRecommendationSeedsTreatCompletedEpisodesAsOneShowSignal(t *testing.T) 
 func TestRecommendationCursorAndRunStatusPersist(t *testing.T) {
 	database := testStore(t)
 	ctx := context.Background()
-	if page, err := database.RecommendationDiscoveryPage(ctx, "movie", "genre", 12, "popularity.desc"); err != nil || page != 1 {
+	if page, err := database.RecommendationDiscoveryPage(ctx, "movie", "genre", 12); err != nil || page != 1 {
 		t.Fatalf("unexpected initial cursor: %d %v", page, err)
 	}
-	if err := database.SetRecommendationDiscoveryPage(ctx, "movie", "genre", 12, "popularity.desc", 8); err != nil {
+	if err := database.SetRecommendationDiscoveryPage(ctx, "movie", "genre", 12, 8); err != nil {
 		t.Fatal(err)
 	}
-	if page, err := database.RecommendationDiscoveryPage(ctx, "movie", "genre", 12, "popularity.desc"); err != nil || page != 8 {
+	if page, err := database.RecommendationDiscoveryPage(ctx, "movie", "genre", 12); err != nil || page != 8 {
 		t.Fatalf("unexpected stored cursor: %d %v", page, err)
 	}
 	id, err := database.CreateRecommendationRun(ctx, "running", []byte(`{"state":"running"}`))

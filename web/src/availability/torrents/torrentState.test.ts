@@ -3,7 +3,6 @@ import {
   isTorrentDownloaded,
   isTorrentDownloading,
   isTorrentForceable,
-  isTorrentStalled,
   torrentPercent,
   torrentStateName,
   waitForTorrentForceConfirmation,
@@ -20,7 +19,6 @@ describe("qBittorrent download state", () => {
     expect(isTorrentDownloading("forcedDL")).toBe(true);
     expect(isTorrentDownloading("queuedDL")).toBe(false);
     expect(isTorrentDownloading("stalledDL")).toBe(false);
-    expect(isTorrentStalled("stalledDL")).toBe(true);
     expect(isTorrentForceable("stalledDL")).toBe(true);
     expect(isTorrentForceable("queuedDL")).toBe(true);
     expect(isTorrentForceable("downloading")).toBe(false);

@@ -159,4 +159,38 @@ describe("explore page", () => {
     await waitFor(() => expect(titles()).toHaveLength(count));
     expect(peak).toBeLessThanOrEqual(6);
   });
+
+  it("offers the genres of the type that is selected in the open panel", async () => {
+    fakeBackend({
+      ...paged,
+      "GET /catalog/genre/movie/list": {
+        genres: [{ id: 12, name: "Adventure" }],
+      },
+      "GET /catalog/genre/tv/list": { genres: [{ id: 10766, name: "Soap" }] },
+      "GET /catalog/configuration/countries": [],
+    });
+    await mountApp("/");
+    await screen.findByText("Film 1-1");
+    await fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+    await screen.findByRole("button", { name: "Neutral: Adventure" });
+    await fireEvent.click(screen.getByRole("button", { name: "Shows" }));
+    await screen.findByRole("button", { name: "Neutral: Soap" });
+    expect(
+      screen.queryByRole("button", { name: "Neutral: Adventure" }),
+    ).toBeNull();
+  });
+
+  it("forgets a search that was being typed when the page is left", async () => {
+    fakeBackend(paged);
+    const { router } = await mountApp("/");
+    await screen.findByText("Film 1-1");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await fireEvent.update(
+      screen.getByPlaceholderText("Movie or series title"),
+      "dune",
+    );
+    await router.push("/settings");
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(router.currentRoute.value.fullPath).toBe("/settings");
+  });
 });

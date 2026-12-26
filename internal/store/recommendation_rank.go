@@ -132,12 +132,14 @@ func (s *Store) FeatureDocumentFrequencies(ctx context.Context, mediaType string
 	return frequencies, documents, nil
 }
 
-func (s *Store) RankedRecommendationCandidates(ctx context.Context, userID int64, mediaType string, contributions []FeaturePreference, limit int) ([]RankedCatalogMedia, error) {
+// maxRankedCandidates is enough to choose varied recommendations from.
+const maxRankedCandidates = 600
+
+// RankedRecommendationCandidates returns the titles that match the preferences
+// best, except those that the user already knows.
+func (s *Store) RankedRecommendationCandidates(ctx context.Context, userID int64, mediaType string, contributions []FeaturePreference) ([]RankedCatalogMedia, error) {
 	if len(contributions) == 0 {
 		return []RankedCatalogMedia{}, nil
-	}
-	if limit <= 0 {
-		limit = 600
 	}
 	connection, err := s.db.Conn(ctx)
 	if err != nil {
@@ -185,7 +187,7 @@ func (s *Store) RankedRecommendationCandidates(ctx context.Context, userID int64
 		userID, mediaType,
 		userID, mediaType,
 		userID, mediaType,
-		mediaType, limit,
+		mediaType, maxRankedCandidates,
 	}
 	query := `WITH family_scores(media_tmdb_id,score) AS (
 		SELECT mg.media_tmdb_id,SUM(p.weight) FROM recommendation_preferences p JOIN media_genres mg ON p.family='genre' AND mg.genre_tmdb_id=p.feature_id WHERE mg.media_type=? GROUP BY mg.media_tmdb_id

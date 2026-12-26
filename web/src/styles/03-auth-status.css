@@ -55,7 +55,6 @@
   gap: 0.7rem;
   align-items: center;
 }
-.fact-pill,
 .state-pill {
   display: inline-flex;
   min-height: 34px;

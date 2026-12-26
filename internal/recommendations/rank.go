@@ -94,7 +94,7 @@ func (s *Service) Recommend(ctx context.Context, userID int64, language, mediaTy
 		contributions = append(contributions, preference)
 	}
 	contributions = strongestContributions(contributions)
-	ranked, err := s.Store.RankedRecommendationCandidates(ctx, userID, mediaType, contributions, 600)
+	ranked, err := s.Store.RankedRecommendationCandidates(ctx, userID, mediaType, contributions)
 	if err != nil {
 		return nil, err
 	}
