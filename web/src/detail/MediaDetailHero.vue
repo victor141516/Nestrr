@@ -13,9 +13,10 @@ import type { MediaList } from "../lists/mediaLists";
 import { mediaKey, mediaTitle, mediaYear } from "../media/media";
 import { playbackKey } from "../playback/playbackHost";
 import type { Playable } from "../playback/playbackRoute";
+import { progressKey } from "../progress/progressStore";
 import { artwork } from "../shared/api/artwork";
 import { rottenTomatoesKey } from "../shared/features";
-import { formatSeconds } from "../shared/format";
+import { episodeCode, formatSeconds } from "../shared/format";
 import { t } from "../shared/i18n";
 import { injectRequired } from "../shared/inject";
 import AppIcon from "../shared/ui/AppIcon.vue";
@@ -33,6 +34,7 @@ import {
 } from "./mediaMetadata";
 import MediaMetadataGroup from "./MediaMetadataGroup.vue";
 import MovieCredits from "./MovieCredits.vue";
+import { nextEpisode } from "./nextEpisode";
 
 const props = defineProps<{ detail: MediaDetail }>();
 const {
@@ -43,8 +45,10 @@ const {
   keywords: detailKeywords,
   kind,
   refresh,
+  seasons: { allEpisodes, seasons },
 } = injectRequired(detailKey);
-const { integrations } = injectRequired(availabilityKey);
+const { progressFor } = injectRequired(progressKey);
+const { availability, integrations } = injectRequired(availabilityKey);
 const torrents = injectRequired(torrentsKey);
 const playback = injectRequired(playbackKey);
 const lists = injectRequired(listsKey);
@@ -81,6 +85,29 @@ const canPlay = computed(() =>
     currentAvailability.value?.playerUrl,
   ),
 );
+/** Undefined while it is not known yet, null when there is none. */
+const episode = computed(() => {
+  if (
+    kind.value !== "tv" ||
+    !integrations.plarr?.healthy ||
+    !currentAvailability.value?.available
+  )
+    return null;
+  const complete = seasons.value.every(
+    ({ season, loaded, error }) =>
+      season.season_number === 0 || loaded || Boolean(error),
+  );
+  return nextEpisode(allEpisodes.value, complete, {
+    available: ({ id }) => availability[mediaKey("episode", id)]?.available,
+    progress: ({ id }) => progressFor("episode", id),
+  });
+});
+const episodeLabel = computed(() => {
+  if (!episode.value) return t("play");
+  const known = progressFor("episode", episode.value.id);
+  const action = t(known?.resumeSeconds ? "resume" : "play");
+  return `${action} ${episodeCode(episode.value)}`;
+});
 const canSearch = computed(
   () =>
     integrations.jackett?.healthy &&
@@ -245,6 +272,21 @@ const isListed = (list: MediaList) =>
             </PopoverMenu>
           </template>
           <button
+            v-if="episode !== null"
+            class="primary play-action"
+            data-tv-play
+            :disabled="!episode"
+            :aria-busy="!episode"
+            @click="
+              episode && playback.play({ kind: 'episode', item: episode })
+            "
+          >
+            <AppIcon
+              :name="episode ? 'play' : 'loader'"
+              :class="{ spin: !episode }"
+            />{{ episodeLabel }}
+          </button>
+          <button
             v-if="canSearch"
             class="primary torrent-search-action"
             @click="torrents.openSearch(detail, titleKind)"
@@ -278,6 +320,7 @@ const isListed = (list: MediaList) =>
       >
         <AppIcon name="alert" />{{ t("plarrUnavailable") }}
       </p>
+      <p v-if="detail.overview" class="overview">{{ detail.overview }}</p>
       <div
         v-if="
           genres.length ||
@@ -315,7 +358,6 @@ const isListed = (list: MediaList) =>
           :no-results-label="t('noResults')"
         />
       </div>
-      <p v-if="detail.overview" class="overview">{{ detail.overview }}</p>
       <MovieCredits
         v-if="kind === 'movie'"
         :directors="credits.directors"
@@ -334,6 +376,6 @@ const isListed = (list: MediaList) =>
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin: 0 0 1rem;
+  margin: 1.1rem 0 0;
 }
 </style>

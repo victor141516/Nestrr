@@ -31,6 +31,8 @@ export type Episode = {
   name?: string;
   overview?: string;
   still_path?: string | null;
+  runtime?: number | null;
+  air_date?: string | null;
   season_number: number;
   episode_number: number;
   show: string;

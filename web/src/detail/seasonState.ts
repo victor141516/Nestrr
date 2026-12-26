@@ -29,6 +29,16 @@ export function initialOpenSeason(
   return Number(inProgress?.seasonNumber || matching[0]?.seasonNumber || 0);
 }
 
+/** The number of the season of a show that has a single one, or zero. */
+export function onlySeason(show: {
+  seasons?: readonly { season_number: number }[];
+}) {
+  const regular = (show.seasons || []).filter(
+    ({ season_number }) => season_number > 0,
+  );
+  return regular.length === 1 ? regular[0]!.season_number : 0;
+}
+
 export function episodeDisplayTitle(
   episodeLabel: string,
   episodeNumber: number,

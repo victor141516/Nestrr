@@ -64,8 +64,6 @@ html[data-theme="light"] .auth-shell {
 }
 html[data-theme="light"] .modal-subtitle,
 html[data-theme="light"] .server-facts,
-html[data-theme="light"] .episode-copy p,
-html[data-theme="light"] .episode-state .no,
 html[data-theme="light"] .torrent-tag-label,
 html[data-theme="light"] .tracker-select-options button,
 html[data-theme="light"] .dual-range-value,
@@ -88,8 +86,7 @@ html[data-theme="light"] .filter-card legend > span {
   color: var(--accent);
 }
 html[data-theme="light"] .media-card .poster,
-html[data-theme="light"] .poster-placeholder,
-html[data-theme="light"] .episode-image-placeholder {
+html[data-theme="light"] .poster-placeholder {
   background: #e0e6ee;
   color: #8793a4;
 }

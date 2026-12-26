@@ -9,6 +9,8 @@ import { playbackKey } from "../playback/playbackHost";
 import type { Playable } from "../playback/playbackRoute";
 import { progressKey, progressPercent } from "../progress/progressStore";
 import { artwork } from "../shared/api/artwork";
+import { session } from "../shared/api/session";
+import { formatDay } from "../shared/format";
 import { t } from "../shared/i18n";
 import { injectRequired } from "../shared/inject";
 import AppIcon from "../shared/ui/AppIcon.vue";
@@ -47,43 +49,62 @@ const watchedLabel = computed(() =>
 const playLabel = computed(() =>
   t(progress.value?.resumeSeconds ? "resume" : "play"),
 );
+const canPlay = computed(
+  () => available.value && Boolean(integrations.plarr?.healthy),
+);
+const facts = computed(() =>
+  [
+    formatDay(props.episode.air_date, session.user?.language),
+    props.episode.runtime ? `${props.episode.runtime} ${t("minutes")}` : "",
+  ].filter(Boolean),
+);
 const image = computed(() => episodeImagePath(props.episode, props.show));
 </script>
 
 <template>
-  <article>
-    <img v-if="image" :src="artwork(image)" alt="" />
-    <div v-else class="episode-image-placeholder" aria-hidden="true">
-      <AppIcon name="tv" />
-    </div>
+  <article :class="{ watched: progress?.watched, unavailable: !available }">
+    <component
+      :is="canPlay ? 'button' : 'div'"
+      class="episode-visual"
+      :aria-label="canPlay ? playLabel : undefined"
+      :title="canPlay ? playLabel : undefined"
+      @click="canPlay && playback.play(playable)"
+    >
+      <img v-if="image" :src="artwork(image)" alt="" loading="lazy" />
+      <AppIcon v-else name="tv" :size="26" />
+      <span v-if="canPlay" class="episode-play"
+        ><AppIcon name="play" :size="18"
+      /></span>
+      <span v-if="percent && !progress?.watched" class="bar"
+        ><i :style="{ width: `${percent}%` }"
+      /></span>
+    </component>
     <div class="episode-copy">
-      <div class="episode-title">
-        <b>{{
-          episodeDisplayTitle(
-            t("episode"),
-            episode.episode_number,
-            episode.name,
-          )
-        }}</b>
-        <span v-if="progress?.watched"
-          ><AppIcon name="checked" :size="14" />{{ t("watched") }}</span
+      <b>{{
+        episodeDisplayTitle(t("episode"), episode.episode_number, episode.name)
+      }}</b>
+      <small class="episode-facts">
+        <span v-if="progress?.watched" class="yes"
+          ><AppIcon name="checks" :size="14" />{{ t("watched") }}</span
         >
-      </div>
-      <p>{{ episode.overview }}</p>
-      <div class="episode-state">
-        <small
-          :class="[available ? 'yes' : 'no', { downloading: Boolean(torrent) }]"
+        <span v-else-if="percent" class="downloading"
+          >{{ Math.round(percent) }}%</span
         >
-          <AppIcon :name="state.icon" :size="14" />
-          {{ t(state.label) }}
-        </small>
-        <div v-if="progress?.durationSeconds" class="episode-progress">
-          <i :style="{ width: `${percent}%` }" />
-          <span>{{ Math.round(percent) }}%</span>
-        </div>
-      </div>
+        <!-- That it is downloaded is already told by being able to play it. -->
+        <span v-if="!canPlay" :class="{ yes: available, downloading: torrent }"
+          ><AppIcon :name="state.icon" :size="14" />{{ t(state.label) }}</span
+        >
+        <span v-for="fact in facts" :key="fact">{{ fact }}</span>
+      </small>
+      <p v-if="episode.overview">{{ episode.overview }}</p>
     </div>
     <div class="episode-actions">
+      <TorrentDownloadProgress
+        v-if="torrent"
+        :torrent="torrent"
+        :forcing="torrents.forcing[key]"
+        @force-start="torrents.force(episode, 'episode')"
+      />
       <button
         class="icon-action episode-watched-action"
         :class="{ active: progress?.watched }"
@@ -94,45 +115,29 @@ const image = computed(() => episodeImagePath(props.episode, props.show));
       >
         <AppIcon name="checks" />
       </button>
-      <TorrentDownloadProgress
-        v-if="torrent"
-        :torrent="torrent"
-        :forcing="torrents.forcing[key]"
-        @force-start="torrents.force(episode, 'episode')"
-      />
-      <template v-else>
-        <template v-if="available && integrations.plarr?.healthy">
-          <button
-            class="primary icon-action"
-            :aria-label="playLabel"
-            :title="playLabel"
-            @click="playback.play(playable)"
-          >
-            <AppIcon name="play" />
-          </button>
-          <button
-            class="secondary icon-action"
-            :aria-label="t('watchParty')"
-            :title="t('watchParty')"
-            @click="playback.createWatchParty(playable)"
-          >
-            <AppIcon name="users" />
-          </button>
-        </template>
-        <button
-          v-if="
-            !available &&
-            integrations.jackett?.healthy &&
-            integrations.qbittorrent?.healthy
-          "
-          class="icon-action"
-          :aria-label="t('searchTorrent')"
-          :title="t('searchTorrent')"
-          @click="torrents.openSearch(episode, 'episode')"
-        >
-          <AppIcon name="downloadFile" />
-        </button>
-      </template>
+      <button
+        v-if="canPlay"
+        class="icon-action"
+        :aria-label="t('watchParty')"
+        :title="t('watchParty')"
+        @click="playback.createWatchParty(playable)"
+      >
+        <AppIcon name="users" />
+      </button>
+      <button
+        v-if="
+          !available &&
+          !torrent &&
+          integrations.jackett?.healthy &&
+          integrations.qbittorrent?.healthy
+        "
+        class="icon-action"
+        :aria-label="t('searchTorrent')"
+        :title="t('searchTorrent')"
+        @click="torrents.openSearch(episode, 'episode')"
+      >
+        <AppIcon name="downloadFile" />
+      </button>
     </div>
   </article>
 </template>

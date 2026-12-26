@@ -62,20 +62,20 @@
   padding: 0.35rem 0.68rem;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(9, 14, 23, 0.8);
+  background: var(--control);
   font-size: 0.78rem;
   font-weight: 700;
 }
 .state-pill.available,
 .state-pill.complete {
   color: var(--mint);
-  border-color: #275d50;
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
 }
 .state-pill.partial {
   color: var(--amber);
-  border-color: #6a512e;
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
 }
 .state-pill.remote,
 .state-pill.none {
-  color: #9ba6b4;
+  color: var(--muted);
 }

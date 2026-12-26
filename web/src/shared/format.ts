@@ -15,3 +15,13 @@ export function episodeCode(item: {
   if (!item.season_number || !item.episode_number) return "";
   return `S${String(item.season_number).padStart(2, "0")}E${String(item.episode_number).padStart(2, "0")}`;
 }
+
+/** A day as TMDB writes it, which is the same one everywhere. */
+export function formatDay(value: string | null | undefined, language?: string) {
+  const date = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat(language, {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  }).format(date);
+}

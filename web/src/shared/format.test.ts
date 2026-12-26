@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { episodeCode, formatSeconds } from "./format";
+import { episodeCode, formatDay, formatSeconds } from "./format";
 
 describe("formatters", () => {
   it("writes a position with hours only when there are any", () => {
@@ -11,5 +11,11 @@ describe("formatters", () => {
   it("codes regular episodes only", () => {
     expect(episodeCode({ season_number: 2, episode_number: 7 })).toBe("S02E07");
     expect(episodeCode({ season_number: 0, episode_number: 7 })).toBe("");
+  });
+
+  it("writes a day without moving it to another time zone", () => {
+    expect(formatDay("2024-03-21", "en-US")).toBe("Mar 21, 2024");
+    expect(formatDay(null)).toBe("");
+    expect(formatDay("")).toBe("");
   });
 });

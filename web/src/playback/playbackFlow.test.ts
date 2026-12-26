@@ -102,6 +102,33 @@ describe("playback", () => {
     expect(backend.sent("POST", "/playback/grant")).toHaveLength(1);
   });
 
+  it("goes on with a show from the top of its page", async () => {
+    fakeBackend({
+      ...catalog,
+      "GET /progress": {
+        items: [
+          {
+            mediaType: "episode",
+            tmdbId: 711,
+            showTmdbId: 7,
+            seasonNumber: 1,
+            episodeNumber: 1,
+            started: true,
+            watched: true,
+            updatedAt: "2026-08-31T00:00:00Z",
+          },
+        ],
+      },
+    });
+    await mountApp("/tv/7");
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Play S01E02" }),
+    );
+    await waitFor(() =>
+      expect(playerParams()?.get("contentId")).toBe("episode:712"),
+    );
+  });
+
   it("plays an episode from its row, then the next and the previous one", async () => {
     fakeBackend({
       ...catalog,
@@ -121,7 +148,11 @@ describe("playback", () => {
     });
     const { router } = await mountApp("/tv/7?season=1");
     await fireEvent.click(
-      (await screen.findAllByRole("button", { name: "Play" }))[0]!,
+      await waitFor(() => {
+        const row = document.querySelector("button.episode-visual");
+        if (!row) throw new Error("no episode can be played yet");
+        return row;
+      }),
     );
     const plays = (id: number, episode: string) =>
       waitFor(() => {

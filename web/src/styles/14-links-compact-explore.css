@@ -225,8 +225,7 @@ summary svg,
 .facts .availability-fact.available {
   color: var(--mint);
 }
-.facts .availability-fact.downloading,
-.episode-state .downloading {
+.facts .availability-fact.downloading {
   color: var(--coral);
 }
 .facts .availability-fact.remote {
@@ -238,9 +237,7 @@ summary svg,
 .state-pill {
   white-space: nowrap;
 }
-.state-pill,
-.episode-title span,
-.episode-state small {
+.state-pill {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
@@ -288,16 +285,6 @@ summary svg,
 @media (max-width: 390px) {
   .media-card > b {
     font-size: 0.86rem;
-  }
-  .episodes article {
-    grid-template-columns: 72px minmax(0, 1fr);
-  }
-  .episodes img,
-  .episode-image-placeholder {
-    width: 72px;
-  }
-  .episode-title b {
-    font-size: 0.82rem;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -285,7 +285,6 @@
 .title-list-actions > button,
 .title-list-actions .popover-menu > summary {
   min-height: 44px;
-  padding: 0.5rem 0.8rem;
   font-size: 0.82rem;
   font-weight: 700;
 }
@@ -320,8 +319,27 @@
 }
 .season-actions {
   display: flex;
-  justify-content: flex-end;
-  padding: 0 1rem 0.75rem;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0 1.2rem 0.75rem;
+}
+.season-actions button {
+  margin-left: auto;
+}
+.season-watched {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+.season-watched .bar {
+  width: clamp(60px, 12vw, 160px);
+  height: 4px;
+  border-radius: 2px;
 }
 .season-actions button {
   font-size: 0.8rem;
@@ -377,15 +395,6 @@
     justify-content: flex-start;
     flex-wrap: wrap;
     margin-top: -0.2rem;
-  }
-  .title-list-actions > button span,
-  .title-list-actions .popover-menu > summary span {
-    display: none;
-  }
-  .title-list-actions > button,
-  .title-list-actions .popover-menu > summary {
-    width: 44px;
-    padding: 0;
   }
   .popover-panel,
   .list-row-actions .popover-panel,

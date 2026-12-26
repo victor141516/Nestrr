@@ -16,7 +16,7 @@ import {
 import { movieCredits, type MovieCredits } from "./mediaCredits";
 import { collectionParts, type MediaDetail } from "./mediaDetail";
 import type { TMDBNamedItem } from "./mediaMetadata";
-import { initialOpenSeason } from "./seasonState";
+import { initialOpenSeason, onlySeason } from "./seasonState";
 import { useSeasons } from "./useSeasons";
 
 const shownRecommendations = 12;
@@ -115,7 +115,7 @@ export function createDetailStore(options: {
         document.id,
         progress.items.value,
         Number(queryString(route.query.season)),
-      ),
+      ) || onlySeason(document),
     );
     void keywordsRequest?.then((result) => {
       if (latest.isLatest() && result)

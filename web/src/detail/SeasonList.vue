@@ -26,7 +26,13 @@ const stateIcons = {
   none: "download",
 };
 const rows = computed(() =>
-  seasons.value.map((view) => ({ view, summary: summary(view) })),
+  seasons.value.map((view) => ({
+    view,
+    summary: summary(view),
+    watched: view.episodes.filter(
+      ({ id }) => progress.progressFor("episode", id)?.watched,
+    ).length,
+  })),
 );
 
 function stateLabel({
@@ -89,8 +95,26 @@ async function setSeasonWatched(view: SeasonView) {
       </summary>
       <template v-if="row.view.open">
         <div class="season-actions">
+          <div
+            v-if="row.view.episodes.length"
+            class="season-watched"
+            :title="t('watched')"
+          >
+            <AppIcon name="checks" :size="16" />
+            <span class="sr-only">{{ t("watched") }}</span>
+            {{ row.watched }}/{{ row.view.episodes.length }}
+            <span class="bar" aria-hidden="true"
+              ><i
+                :style="{
+                  width: `${(100 * row.watched) / row.view.episodes.length}%`,
+                }"
+            /></span>
+          </div>
           <button
-            class="secondary"
+            v-if="
+              !row.view.episodes.length ||
+              row.watched < row.view.episodes.length
+            "
             :disabled="row.view.loading"
             @click="setSeasonWatched(row.view)"
           >
@@ -110,7 +134,7 @@ async function setSeasonWatched(view: SeasonView) {
           role="alert"
         >
           <span>{{ row.view.error }}</span>
-          <button class="secondary" @click="loadEpisodes(row.view)">
+          <button @click="loadEpisodes(row.view)">
             {{ t("retry") }}
           </button>
         </div>
