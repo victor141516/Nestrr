@@ -65,10 +65,11 @@ func (s *Store) PutCatalogMedia(ctx context.Context, media CatalogMedia) error {
 	if err := json.Unmarshal(media.Features, &features); err != nil {
 		return fmt.Errorf("invalid catalog features: %w", err)
 	}
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, release, err := s.beginWrite(ctx)
 	if err != nil {
 		return err
 	}
+	defer release()
 	defer tx.Rollback()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if _, err = tx.ExecContext(ctx, `INSERT INTO catalog_media(media_type,tmdb_id,payload,features,title,original_title,overview,poster_path,backdrop_path,release_date,vote_average,vote_count,popularity,updated_at)
@@ -182,10 +183,11 @@ func (s *Store) MissingCatalogKeys(ctx context.Context, keys []CatalogKey) ([]Ca
 }
 
 func (s *Store) AddRecommendationCandidates(ctx context.Context, keys []CatalogKey) (int, error) {
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, release, err := s.beginWrite(ctx)
 	if err != nil {
 		return 0, err
 	}
+	defer release()
 	defer tx.Rollback()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	added := 0
@@ -232,7 +234,7 @@ func (s *Store) PendingRecommendationCandidates(ctx context.Context, limit int) 
 }
 
 func (s *Store) StartRecommendationCandidate(ctx context.Context, key CatalogKey) error {
-	result, err := s.DB.ExecContext(ctx, `UPDATE recommendation_candidates SET status='processing',attempts=attempts+1,last_error='',updated_at=? WHERE media_type=? AND tmdb_id=?`, time.Now().UTC().Format(time.RFC3339Nano), key.MediaType, key.TMDBID)
+	result, err := s.execWriteContext(ctx, `UPDATE recommendation_candidates SET status='processing',attempts=attempts+1,last_error='',updated_at=? WHERE media_type=? AND tmdb_id=?`, time.Now().UTC().Format(time.RFC3339Nano), key.MediaType, key.TMDBID)
 	if err != nil {
 		return err
 	}
@@ -243,12 +245,12 @@ func (s *Store) StartRecommendationCandidate(ctx context.Context, key CatalogKey
 }
 
 func (s *Store) FailRecommendationCandidate(ctx context.Context, key CatalogKey, failure string) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE recommendation_candidates SET status='failed',last_error=?,updated_at=? WHERE media_type=? AND tmdb_id=?`, failure, time.Now().UTC().Format(time.RFC3339Nano), key.MediaType, key.TMDBID)
+	_, err := s.execWriteContext(ctx, `UPDATE recommendation_candidates SET status='failed',last_error=?,updated_at=? WHERE media_type=? AND tmdb_id=?`, failure, time.Now().UTC().Format(time.RFC3339Nano), key.MediaType, key.TMDBID)
 	return err
 }
 
 func (s *Store) ResetRecommendationCandidates(ctx context.Context) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE recommendation_candidates SET status='pending',attempts=CASE WHEN status='failed' AND attempts>=4 THEN 0 ELSE attempts END,updated_at=? WHERE status IN ('processing','failed')`, time.Now().UTC().Format(time.RFC3339Nano))
+	_, err := s.execWriteContext(ctx, `UPDATE recommendation_candidates SET status='pending',attempts=CASE WHEN status='failed' AND attempts>=4 THEN 0 ELSE attempts END,updated_at=? WHERE status IN ('processing','failed')`, time.Now().UTC().Format(time.RFC3339Nano))
 	return err
 }
 
@@ -286,7 +288,7 @@ func (s *Store) SetRecommendationDiscoveryPage(ctx context.Context, mediaType, s
 	if nextPage < 1 || nextPage > 500 {
 		nextPage = 1
 	}
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO recommendation_discovery_cursors(media_type,signal_type,signal_id,sort_by,next_page,updated_at)
+	_, err := s.execWriteContext(ctx, `INSERT INTO recommendation_discovery_cursors(media_type,signal_type,signal_id,sort_by,next_page,updated_at)
 		VALUES(?,?,?,?,?,?) ON CONFLICT(media_type,signal_type,signal_id,sort_by) DO UPDATE SET next_page=excluded.next_page,updated_at=excluded.updated_at`, mediaType, signalType, signalID, sortBy, nextPage, time.Now().UTC().Format(time.RFC3339Nano))
 	return err
 }
@@ -353,7 +355,7 @@ func (s *Store) RecommendationExclusions(ctx context.Context, userID int64) (map
 
 func (s *Store) CreateRecommendationRun(ctx context.Context, state string, payload []byte) (int64, error) {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	result, err := s.DB.ExecContext(ctx, `INSERT INTO recommendation_runs(state,payload,started_at,updated_at) VALUES(?,?,?,?)`, state, payload, now, now)
+	result, err := s.execWriteContext(ctx, `INSERT INTO recommendation_runs(state,payload,started_at,updated_at) VALUES(?,?,?,?)`, state, payload, now, now)
 	if err != nil {
 		return 0, err
 	}
@@ -366,7 +368,7 @@ func (s *Store) UpdateRecommendationRun(ctx context.Context, id int64, state str
 	if finished {
 		finishedAt = now
 	}
-	_, err := s.DB.ExecContext(ctx, `UPDATE recommendation_runs SET state=?,payload=?,updated_at=?,finished_at=COALESCE(?,finished_at) WHERE id=?`, state, payload, now, finishedAt, id)
+	_, err := s.execWriteContext(ctx, `UPDATE recommendation_runs SET state=?,payload=?,updated_at=?,finished_at=COALESCE(?,finished_at) WHERE id=?`, state, payload, now, finishedAt, id)
 	return err
 }
 

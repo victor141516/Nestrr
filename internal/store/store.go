@@ -7,12 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
 )
 
-type Store struct{ DB *sql.DB }
+type Store struct {
+	DB      *sql.DB
+	writeMu sync.Mutex
+}
 
 type TorrentAssociation struct {
 	InfoHash string
@@ -35,6 +39,27 @@ func Open(path string) (*Store, error) {
 }
 
 func (s *Store) Close() error { return s.DB.Close() }
+
+// beginWrite serializes SQLite writers owned by this process while retaining
+// the WAL connection pool for concurrent readers. busy_timeout cannot retry
+// SQLITE_BUSY_SNAPSHOT, so relying on the driver alone can still expose a
+// transient database-locked error when metadata indexing and playback events
+// arrive together.
+func (s *Store) beginWrite(ctx context.Context) (*sql.Tx, func(), error) {
+	s.writeMu.Lock()
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		s.writeMu.Unlock()
+		return nil, func() {}, err
+	}
+	return tx, s.writeMu.Unlock, nil
+}
+
+func (s *Store) execWriteContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.DB.ExecContext(ctx, query, args...)
+}
 
 func (s *Store) migrate() error {
 	const schema = `
@@ -573,10 +598,11 @@ func (s *Store) AdminExists(ctx context.Context) (bool, error) {
 	return n > 0, err
 }
 func (s *Store) CreateFirstAdmin(ctx context.Context, username, hash, language string) (User, error) {
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, release, err := s.beginWrite(ctx)
 	if err != nil {
 		return User{}, err
 	}
+	defer release()
 	defer tx.Rollback()
 	var n int
 	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM users WHERE is_admin=1").Scan(&n); err != nil {
@@ -601,7 +627,7 @@ func (s *Store) CreateFirstAdmin(ctx context.Context, username, hash, language s
 }
 func (s *Store) CreateUser(ctx context.Context, actor int64, username, hash, language string) (User, error) {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	res, err := s.DB.ExecContext(ctx, "INSERT INTO users(username,password_hash,is_admin,language,created_at,updated_at) VALUES(?,?,0,?,?,?)", username, hash, language, now, now)
+	res, err := s.execWriteContext(ctx, "INSERT INTO users(username,password_hash,is_admin,language,created_at,updated_at) VALUES(?,?,0,?,?,?)", username, hash, language, now, now)
 	if err != nil {
 		return User{}, err
 	}
@@ -639,7 +665,7 @@ func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
 }
 func (s *Store) UpdateUser(ctx context.Context, actor, id int64, username, language string) (User, error) {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	_, err := s.DB.ExecContext(ctx, "UPDATE users SET username=?,language=?,updated_at=? WHERE id=?", username, language, now, id)
+	_, err := s.execWriteContext(ctx, "UPDATE users SET username=?,language=?,updated_at=? WHERE id=?", username, language, now, id)
 	if err != nil {
 		return User{}, err
 	}
@@ -656,7 +682,7 @@ func (s *Store) SetLanguage(ctx context.Context, id int64, language string) (Use
 
 func (s *Store) SetPreferences(ctx context.Context, id int64, language, accentColor string) (User, error) {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	_, err := s.DB.ExecContext(ctx, "UPDATE users SET language=?,accent_color=?,updated_at=? WHERE id=?", language, accentColor, now, id)
+	_, err := s.execWriteContext(ctx, "UPDATE users SET language=?,accent_color=?,updated_at=? WHERE id=?", language, accentColor, now, id)
 	if err != nil {
 		return User{}, err
 	}
@@ -664,11 +690,14 @@ func (s *Store) SetPreferences(ctx context.Context, id int64, language, accentCo
 	return s.UserByID(ctx, id)
 }
 func (s *Store) ResetPassword(ctx context.Context, actor, id int64, hash string) error {
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, release, err := s.beginWrite(ctx)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() {
+		_ = tx.Rollback()
+		release()
+	}()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if _, err = tx.ExecContext(ctx, "UPDATE users SET password_hash=?,updated_at=? WHERE id=?", hash, now, id); err != nil {
 		return err
@@ -676,10 +705,14 @@ func (s *Store) ResetPassword(ctx context.Context, actor, id int64, hash string)
 	if _, err = tx.ExecContext(ctx, "UPDATE refresh_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL", now, id); err != nil {
 		return err
 	}
-	if err = tx.Commit(); err == nil {
-		s.Audit(ctx, actor, id, "user.password_reset", nil)
+	if err = tx.Commit(); err != nil {
+		return err
 	}
-	return err
+	// Release the writer before Audit acquires it for its own insert.
+	release()
+	release = func() {}
+	s.Audit(ctx, actor, id, "user.password_reset", nil)
+	return nil
 }
 func (s *Store) DeleteUser(ctx context.Context, actor, id int64) error {
 	u, err := s.UserByID(ctx, id)
@@ -690,7 +723,7 @@ func (s *Store) DeleteUser(ctx context.Context, actor, id int64) error {
 		return errors.New("administrator cannot be deleted")
 	}
 	s.Audit(ctx, actor, id, "user.delete", map[string]any{"username": u.Username})
-	_, err = s.DB.ExecContext(ctx, "DELETE FROM users WHERE id=?", id)
+	_, err = s.execWriteContext(ctx, "DELETE FROM users WHERE id=?", id)
 	return err
 }
 
@@ -703,14 +736,15 @@ type RefreshSession struct {
 var ErrRefreshSessionInvalid = errors.New("refresh session is invalid")
 
 func (s *Store) SaveRefresh(ctx context.Context, r RefreshSession, rotatedFrom string) error {
-	_, err := s.DB.ExecContext(ctx, "INSERT INTO refresh_sessions(id,token_hash,user_id,actor_admin_id,expires_at,created_at,rotated_from) VALUES(?,?,?,?,?,?,?)", r.ID, r.TokenHash, r.UserID, r.ActorAdminID, r.ExpiresAt, time.Now().UTC().Format(time.RFC3339Nano), nullable(rotatedFrom))
+	_, err := s.execWriteContext(ctx, "INSERT INTO refresh_sessions(id,token_hash,user_id,actor_admin_id,expires_at,created_at,rotated_from) VALUES(?,?,?,?,?,?,?)", r.ID, r.TokenHash, r.UserID, r.ActorAdminID, r.ExpiresAt, time.Now().UTC().Format(time.RFC3339Nano), nullable(rotatedFrom))
 	return err
 }
 func (s *Store) RotateRefresh(ctx context.Context, oldHash string, next RefreshSession) error {
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, release, err := s.beginWrite(ctx)
 	if err != nil {
 		return err
 	}
+	defer release()
 	defer tx.Rollback()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	var oldID string
@@ -747,19 +781,20 @@ func (s *Store) RefreshByHash(ctx context.Context, hash string) (RefreshSession,
 	return r, nil
 }
 func (s *Store) RevokeRefresh(ctx context.Context, hash string) error {
-	_, err := s.DB.ExecContext(ctx, "UPDATE refresh_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL", time.Now().UTC().Format(time.RFC3339Nano), hash)
+	_, err := s.execWriteContext(ctx, "UPDATE refresh_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL", time.Now().UTC().Format(time.RFC3339Nano), hash)
 	return err
 }
 
 func (s *Store) Audit(ctx context.Context, actor, target int64, action string, details any) {
 	b, _ := json.Marshal(details)
-	_, _ = s.DB.ExecContext(ctx, "INSERT INTO audit_log(actor_user_id,target_user_id,action,details,occurred_at) VALUES(?,?,?,?,?)", actor, target, action, string(b), time.Now().UTC().Format(time.RFC3339Nano))
+	_, _ = s.execWriteContext(ctx, "INSERT INTO audit_log(actor_user_id,target_user_id,action,details,occurred_at) VALUES(?,?,?,?,?)", actor, target, action, string(b), time.Now().UTC().Format(time.RFC3339Nano))
 }
 func (s *Store) ClearMetadata(ctx context.Context) error {
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, release, err := s.beginWrite(ctx)
 	if err != nil {
 		return err
 	}
+	defer release()
 	defer tx.Rollback()
 	if _, err = tx.ExecContext(ctx, "DELETE FROM metadata"); err != nil {
 		return err
@@ -774,10 +809,11 @@ func (s *Store) ClearMetadata(ctx context.Context) error {
 }
 func (s *Store) PutMetadata(ctx context.Context, kind string, id int, language string, payload []byte) error {
 	language = NormalizeLanguage(language)
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, release, err := s.beginWrite(ctx)
 	if err != nil {
 		return err
 	}
+	defer release()
 	defer tx.Rollback()
 	if _, err = tx.ExecContext(ctx, "INSERT INTO metadata(media_type,tmdb_id,language,payload,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(media_type,tmdb_id,language) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at", kind, id, language, payload, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
 		return err
@@ -809,7 +845,7 @@ func (s *Store) PutExternalRating(ctx context.Context, rating ExternalRating) er
 	if fetchedAt == "" {
 		fetchedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	}
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO external_ratings(media_type,tmdb_id,rotten_tomatoes_score,found,provider,fetched_at)
+	_, err := s.execWriteContext(ctx, `INSERT INTO external_ratings(media_type,tmdb_id,rotten_tomatoes_score,found,provider,fetched_at)
 		VALUES(?,?,?,?,?,?) ON CONFLICT(media_type,tmdb_id) DO UPDATE SET
 		rotten_tomatoes_score=excluded.rotten_tomatoes_score,found=excluded.found,
 		provider=excluded.provider,fetched_at=excluded.fetched_at`, rating.MediaType, rating.TMDBID,
@@ -828,7 +864,7 @@ func (s *Store) GetExternalRating(ctx context.Context, mediaType string, tmdbID 
 }
 
 func (s *Store) PutImageAsset(ctx context.Context, sourceURL, localName, contentType string) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO image_assets(source_url,local_name,content_type,fetched_at)
+	_, err := s.execWriteContext(ctx, `INSERT INTO image_assets(source_url,local_name,content_type,fetched_at)
 		VALUES(?,?,?,?) ON CONFLICT(source_url) DO UPDATE SET local_name=excluded.local_name,
 		content_type=excluded.content_type,fetched_at=excluded.fetched_at`, sourceURL, localName, contentType, time.Now().UTC().Format(time.RFC3339Nano))
 	return err
@@ -856,7 +892,7 @@ func (s *Store) GetCache(ctx context.Context, key string) (CacheEntry, error) {
 	return e, err
 }
 func (s *Store) PutCache(ctx context.Context, key string, e CacheEntry) error {
-	_, err := s.DB.ExecContext(ctx, "INSERT INTO http_cache(cache_key,status,content_type,body,fetched_at,expires_at) VALUES(?,?,?,?,?,?) ON CONFLICT(cache_key) DO UPDATE SET status=excluded.status,content_type=excluded.content_type,body=excluded.body,fetched_at=excluded.fetched_at,expires_at=excluded.expires_at", key, e.Status, e.ContentType, e.Body, e.FetchedAt.Format(time.RFC3339Nano), e.ExpiresAt.Format(time.RFC3339Nano))
+	_, err := s.execWriteContext(ctx, "INSERT INTO http_cache(cache_key,status,content_type,body,fetched_at,expires_at) VALUES(?,?,?,?,?,?) ON CONFLICT(cache_key) DO UPDATE SET status=excluded.status,content_type=excluded.content_type,body=excluded.body,fetched_at=excluded.fetched_at,expires_at=excluded.expires_at", key, e.Status, e.ContentType, e.Body, e.FetchedAt.Format(time.RFC3339Nano), e.ExpiresAt.Format(time.RFC3339Nano))
 	return err
 }
 
@@ -908,7 +944,7 @@ func (s *Store) UpsertProgress(ctx context.Context, userID int64, p Progress, qu
 	} else if started {
 		startedAt = now
 	}
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO progress(user_id,media_type,tmdb_id,show_tmdb_id,season_number,episode_number,position_seconds,duration_seconds,watched,watched_at,audio_language,audio_title,subtitle_language,subtitle_title,subtitles_enabled,last_event_id,last_session_id,updated_at,started,started_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,media_type,tmdb_id) DO UPDATE SET show_tmdb_id=CASE WHEN excluded.show_tmdb_id>0 THEN excluded.show_tmdb_id ELSE progress.show_tmdb_id END,season_number=CASE WHEN excluded.season_number>0 THEN excluded.season_number ELSE progress.season_number END,episode_number=CASE WHEN excluded.episode_number>0 THEN excluded.episode_number ELSE progress.episode_number END,position_seconds=excluded.position_seconds,duration_seconds=excluded.duration_seconds,watched=excluded.watched,watched_at=excluded.watched_at,audio_language=COALESCE(excluded.audio_language,progress.audio_language),audio_title=COALESCE(excluded.audio_title,progress.audio_title),subtitle_language=COALESCE(excluded.subtitle_language,progress.subtitle_language),subtitle_title=COALESCE(excluded.subtitle_title,progress.subtitle_title),subtitles_enabled=excluded.subtitles_enabled,last_event_id=excluded.last_event_id,last_session_id=excluded.last_session_id,updated_at=excluded.updated_at,started=excluded.started,started_at=excluded.started_at`, userID, p.MediaType, p.TMDBID, p.ShowTMDBID, p.SeasonNumber, p.EpisodeNumber, position, duration, boolInt(watched), watchedAt, nullString(p.AudioLanguage), nullString(p.AudioTitle), nullString(p.SubtitleLanguage), nullString(p.SubtitleTitle), boolInt(p.SubtitlesEnabled), nullString(p.LastEventID), nullString(p.LastSessionID), now, boolInt(started), startedAt)
+	_, err := s.execWriteContext(ctx, `INSERT INTO progress(user_id,media_type,tmdb_id,show_tmdb_id,season_number,episode_number,position_seconds,duration_seconds,watched,watched_at,audio_language,audio_title,subtitle_language,subtitle_title,subtitles_enabled,last_event_id,last_session_id,updated_at,started,started_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,media_type,tmdb_id) DO UPDATE SET show_tmdb_id=CASE WHEN excluded.show_tmdb_id>0 THEN excluded.show_tmdb_id ELSE progress.show_tmdb_id END,season_number=CASE WHEN excluded.season_number>0 THEN excluded.season_number ELSE progress.season_number END,episode_number=CASE WHEN excluded.episode_number>0 THEN excluded.episode_number ELSE progress.episode_number END,position_seconds=excluded.position_seconds,duration_seconds=excluded.duration_seconds,watched=excluded.watched,watched_at=excluded.watched_at,audio_language=COALESCE(excluded.audio_language,progress.audio_language),audio_title=COALESCE(excluded.audio_title,progress.audio_title),subtitle_language=COALESCE(excluded.subtitle_language,progress.subtitle_language),subtitle_title=COALESCE(excluded.subtitle_title,progress.subtitle_title),subtitles_enabled=excluded.subtitles_enabled,last_event_id=excluded.last_event_id,last_session_id=excluded.last_session_id,updated_at=excluded.updated_at,started=excluded.started,started_at=excluded.started_at`, userID, p.MediaType, p.TMDBID, p.ShowTMDBID, p.SeasonNumber, p.EpisodeNumber, position, duration, boolInt(watched), watchedAt, nullString(p.AudioLanguage), nullString(p.AudioTitle), nullString(p.SubtitleLanguage), nullString(p.SubtitleTitle), boolInt(p.SubtitlesEnabled), nullString(p.LastEventID), nullString(p.LastSessionID), now, boolInt(started), startedAt)
 	if err != nil {
 		return Progress{}, err
 	}
@@ -1031,7 +1067,7 @@ func (s *Store) enrichLegacyEpisodeContext(ctx context.Context, userID int64, p 
 	p.ShowTMDBID = showID
 	p.SeasonNumber = seasonNumber
 	p.EpisodeNumber = episodeNumber
-	_, _ = s.DB.ExecContext(ctx, "UPDATE progress SET show_tmdb_id=?,season_number=?,episode_number=? WHERE user_id=? AND media_type='episode' AND tmdb_id=?", showID, seasonNumber, episodeNumber, userID, p.TMDBID)
+	_, _ = s.execWriteContext(ctx, "UPDATE progress SET show_tmdb_id=?,season_number=?,episode_number=? WHERE user_id=? AND media_type='episode' AND tmdb_id=?", showID, seasonNumber, episodeNumber, userID, p.TMDBID)
 }
 
 type MediaList struct {
@@ -1078,7 +1114,7 @@ var systemLists = []struct{ Key, Name, Color, Icon string }{
 func (s *Store) EnsureSystemLists(ctx context.Context, userID int64) error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	for _, list := range systemLists {
-		if _, err := s.DB.ExecContext(ctx, `INSERT INTO media_lists(user_id,system_key,name,color,icon,created_at,updated_at) SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM media_lists WHERE user_id=? AND system_key=?)`, userID, list.Key, list.Name, list.Color, list.Icon, now, now, userID, list.Key); err != nil {
+		if _, err := s.execWriteContext(ctx, `INSERT INTO media_lists(user_id,system_key,name,color,icon,created_at,updated_at) SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM media_lists WHERE user_id=? AND system_key=?)`, userID, list.Key, list.Name, list.Color, list.Icon, now, now, userID, list.Key); err != nil {
 			return err
 		}
 	}
@@ -1126,7 +1162,7 @@ func (s *Store) SystemMediaList(ctx context.Context, userID int64, key string) (
 
 func (s *Store) CreateMediaList(ctx context.Context, userID int64, name string) (MediaList, error) {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO media_lists(user_id,name,color,icon,created_at,updated_at) VALUES(?,?,?,?,?,?)`, userID, name, "violet", "list", now, now)
+	res, err := s.execWriteContext(ctx, `INSERT INTO media_lists(user_id,name,color,icon,created_at,updated_at) VALUES(?,?,?,?,?,?)`, userID, name, "violet", "list", now, now)
 	if err != nil {
 		return MediaList{}, err
 	}
@@ -1135,7 +1171,7 @@ func (s *Store) CreateMediaList(ctx context.Context, userID int64, name string) 
 }
 
 func (s *Store) RenameMediaList(ctx context.Context, userID, listID int64, name string) (MediaList, error) {
-	result, err := s.DB.ExecContext(ctx, `UPDATE media_lists SET name=?,updated_at=? WHERE id=? AND user_id=? AND system_key IS NULL`, name, time.Now().UTC().Format(time.RFC3339Nano), listID, userID)
+	result, err := s.execWriteContext(ctx, `UPDATE media_lists SET name=?,updated_at=? WHERE id=? AND user_id=? AND system_key IS NULL`, name, time.Now().UTC().Format(time.RFC3339Nano), listID, userID)
 	if err != nil {
 		return MediaList{}, err
 	}
@@ -1146,7 +1182,7 @@ func (s *Store) RenameMediaList(ctx context.Context, userID, listID int64, name 
 }
 
 func (s *Store) DeleteMediaList(ctx context.Context, userID, listID int64) error {
-	result, err := s.DB.ExecContext(ctx, `DELETE FROM media_lists WHERE id=? AND user_id=? AND system_key IS NULL`, listID, userID)
+	result, err := s.execWriteContext(ctx, `DELETE FROM media_lists WHERE id=? AND user_id=? AND system_key IS NULL`, listID, userID)
 	if err != nil {
 		return err
 	}
@@ -1164,7 +1200,7 @@ func (s *Store) AddMediaListItem(ctx context.Context, userID, listID int64, item
 	if addedAt == "" {
 		addedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	}
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO media_list_items(list_id,media_type,tmdb_id,title,original_title,overview,poster_path,release_date,vote_average,vote_count,popularity,runtime,added_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(list_id,media_type,tmdb_id) DO UPDATE SET title=excluded.title,original_title=excluded.original_title,overview=excluded.overview,poster_path=excluded.poster_path,release_date=excluded.release_date,vote_average=excluded.vote_average,vote_count=excluded.vote_count,popularity=excluded.popularity,runtime=excluded.runtime`, listID, item.MediaType, item.TMDBID, item.Title, item.OriginalTitle, item.Overview, item.PosterPath, item.ReleaseDate, item.VoteAverage, item.VoteCount, item.Popularity, item.Runtime, addedAt)
+	_, err := s.execWriteContext(ctx, `INSERT INTO media_list_items(list_id,media_type,tmdb_id,title,original_title,overview,poster_path,release_date,vote_average,vote_count,popularity,runtime,added_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(list_id,media_type,tmdb_id) DO UPDATE SET title=excluded.title,original_title=excluded.original_title,overview=excluded.overview,poster_path=excluded.poster_path,release_date=excluded.release_date,vote_average=excluded.vote_average,vote_count=excluded.vote_count,popularity=excluded.popularity,runtime=excluded.runtime`, listID, item.MediaType, item.TMDBID, item.Title, item.OriginalTitle, item.Overview, item.PosterPath, item.ReleaseDate, item.VoteAverage, item.VoteCount, item.Popularity, item.Runtime, addedAt)
 	return err
 }
 
@@ -1181,7 +1217,7 @@ func (s *Store) MediaListItemAddedAt(ctx context.Context, userID, listID int64, 
 }
 
 func (s *Store) RemoveMediaListItem(ctx context.Context, userID, listID int64, mediaType string, tmdbID int) error {
-	result, err := s.DB.ExecContext(ctx, `DELETE FROM media_list_items WHERE list_id=? AND media_type=? AND tmdb_id=? AND EXISTS(SELECT 1 FROM media_lists WHERE id=? AND user_id=?)`, listID, mediaType, tmdbID, listID, userID)
+	result, err := s.execWriteContext(ctx, `DELETE FROM media_list_items WHERE list_id=? AND media_type=? AND tmdb_id=? AND EXISTS(SELECT 1 FROM media_lists WHERE id=? AND user_id=?)`, listID, mediaType, tmdbID, listID, userID)
 	if err != nil {
 		return err
 	}
@@ -1284,12 +1320,12 @@ func (s *Store) SetEpisodeWatched(ctx context.Context, userID int64, p Progress,
 		}
 		p.Started, p.Watched = true, true
 		now := time.Now().UTC().Format(time.RFC3339Nano)
-		_, err := s.DB.ExecContext(ctx, `INSERT INTO progress(user_id,media_type,tmdb_id,show_tmdb_id,season_number,episode_number,position_seconds,duration_seconds,watched,watched_at,subtitles_enabled,updated_at,started,started_at) VALUES(?,?,?,?,?,?,?,?,1,?,0,?,1,?) ON CONFLICT(user_id,media_type,tmdb_id) DO UPDATE SET show_tmdb_id=excluded.show_tmdb_id,season_number=excluded.season_number,episode_number=excluded.episode_number,position_seconds=CASE WHEN progress.duration_seconds>0 THEN progress.duration_seconds ELSE progress.position_seconds END,watched=1,watched_at=COALESCE(progress.watched_at,excluded.watched_at),updated_at=excluded.updated_at,started=1,started_at=COALESCE(progress.started_at,excluded.started_at)`, userID, "episode", p.TMDBID, p.ShowTMDBID, p.SeasonNumber, p.EpisodeNumber, p.PositionSeconds, p.DurationSeconds, now, now, now)
+		_, err := s.execWriteContext(ctx, `INSERT INTO progress(user_id,media_type,tmdb_id,show_tmdb_id,season_number,episode_number,position_seconds,duration_seconds,watched,watched_at,subtitles_enabled,updated_at,started,started_at) VALUES(?,?,?,?,?,?,?,?,1,?,0,?,1,?) ON CONFLICT(user_id,media_type,tmdb_id) DO UPDATE SET show_tmdb_id=excluded.show_tmdb_id,season_number=excluded.season_number,episode_number=excluded.episode_number,position_seconds=CASE WHEN progress.duration_seconds>0 THEN progress.duration_seconds ELSE progress.position_seconds END,watched=1,watched_at=COALESCE(progress.watched_at,excluded.watched_at),updated_at=excluded.updated_at,started=1,started_at=COALESCE(progress.started_at,excluded.started_at)`, userID, "episode", p.TMDBID, p.ShowTMDBID, p.SeasonNumber, p.EpisodeNumber, p.PositionSeconds, p.DurationSeconds, now, now, now)
 		if err != nil {
 			return Progress{}, err
 		}
 	} else {
-		_, err := s.DB.ExecContext(ctx, `UPDATE progress SET watched=0,watched_at=NULL,updated_at=? WHERE user_id=? AND media_type='episode' AND tmdb_id=?`, time.Now().UTC().Format(time.RFC3339Nano), userID, p.TMDBID)
+		_, err := s.execWriteContext(ctx, `UPDATE progress SET watched=0,watched_at=NULL,updated_at=? WHERE user_id=? AND media_type='episode' AND tmdb_id=?`, time.Now().UTC().Format(time.RFC3339Nano), userID, p.TMDBID)
 		if err != nil {
 			return Progress{}, err
 		}
@@ -1390,11 +1426,11 @@ func (s *Store) ShowFullyWatched(ctx context.Context, userID int64, showID int) 
 }
 
 func (s *Store) PutAvailability(ctx context.Context, kind string, id int, path string, available bool) error {
-	_, err := s.DB.ExecContext(ctx, "INSERT INTO availability(media_type,tmdb_id,canonical_path,available,checked_at) VALUES(?,?,?,?,?) ON CONFLICT(media_type,tmdb_id) DO UPDATE SET canonical_path=excluded.canonical_path,available=excluded.available,checked_at=excluded.checked_at", kind, id, path, boolInt(available), time.Now().UTC().Format(time.RFC3339Nano))
+	_, err := s.execWriteContext(ctx, "INSERT INTO availability(media_type,tmdb_id,canonical_path,available,checked_at) VALUES(?,?,?,?,?) ON CONFLICT(media_type,tmdb_id) DO UPDATE SET canonical_path=excluded.canonical_path,available=excluded.available,checked_at=excluded.checked_at", kind, id, path, boolInt(available), time.Now().UTC().Format(time.RFC3339Nano))
 	return err
 }
 func (s *Store) AssociateTorrent(ctx context.Context, userID int64, kind string, id int, hash, category string) error {
-	_, err := s.DB.ExecContext(ctx, "INSERT OR IGNORE INTO torrent_associations(user_id,media_type,tmdb_id,info_hash,category,created_at) VALUES(?,?,?,?,?,?)", userID, kind, id, hash, category, time.Now().UTC().Format(time.RFC3339Nano))
+	_, err := s.execWriteContext(ctx, "INSERT OR IGNORE INTO torrent_associations(user_id,media_type,tmdb_id,info_hash,category,created_at) VALUES(?,?,?,?,?,?)", userID, kind, id, hash, category, time.Now().UTC().Format(time.RFC3339Nano))
 	return err
 }
 

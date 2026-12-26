@@ -57,10 +57,11 @@ func (s *Store) ReplaceMediaCredits(ctx context.Context, mediaType string, media
 	if mediaType == "" || mediaTMDBID <= 0 {
 		return fmt.Errorf("invalid media credit identity")
 	}
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, release, err := s.beginWrite(ctx)
 	if err != nil {
 		return err
 	}
+	defer release()
 	defer tx.Rollback()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	for _, person := range people {
@@ -153,10 +154,11 @@ func (s *Store) PutPersonSearch(ctx context.Context, query, language string, peo
 	if normalized == "" {
 		return nil
 	}
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, release, err := s.beginWrite(ctx)
 	if err != nil {
 		return err
 	}
+	defer release()
 	defer tx.Rollback()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO person_searches(normalized_query,language,fetched_at) VALUES(?,?,?)

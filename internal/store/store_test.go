@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -65,6 +66,38 @@ func TestPlaybackCompletionRulesAndResume(t *testing.T) {
 	}
 	if !got.Watched || got.ResumeSeconds != 91 {
 		t.Fatalf("qualified completion rule failed: %#v", got)
+	}
+}
+
+func TestConcurrentPlaybackProgressWritesAreSerialized(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	u, _ := s.CreateFirstAdmin(ctx, "admin", "hash", "en-US")
+
+	const writers = 24
+	errorsFound := make(chan error, writers)
+	var group sync.WaitGroup
+	for index := range writers {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			_, err := s.UpsertProgress(ctx, u.ID, Progress{
+				MediaType:       "movie",
+				TMDBID:          1000 + index,
+				PositionSeconds: 40,
+				DurationSeconds: 100,
+				LastEventID:     fmt.Sprintf("concurrent-%d", index),
+				LastSessionID:   "shared-session",
+			}, true)
+			errorsFound <- err
+		}()
+	}
+	group.Wait()
+	close(errorsFound)
+	for err := range errorsFound {
+		if err != nil {
+			t.Fatalf("concurrent progress write failed: %v", err)
+		}
 	}
 }
 

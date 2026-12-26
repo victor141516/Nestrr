@@ -22,10 +22,11 @@ func (s *Store) PutGenreCatalog(ctx context.Context, mediaType, language string,
 	if mediaType != "movie" && mediaType != "tv" {
 		return fmt.Errorf("invalid genre media type")
 	}
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, release, err := s.beginWrite(ctx)
 	if err != nil {
 		return err
 	}
+	defer release()
 	defer tx.Rollback()
 	language = NormalizeLanguage(language)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
@@ -51,10 +52,11 @@ func (s *Store) ReplaceMediaGenres(ctx context.Context, mediaType string, mediaT
 		return fmt.Errorf("invalid media genre identity")
 	}
 	language = NormalizeLanguage(language)
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, release, err := s.beginWrite(ctx)
 	if err != nil {
 		return err
 	}
+	defer release()
 	defer tx.Rollback()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if _, err = tx.ExecContext(ctx, "DELETE FROM media_genres WHERE media_type=? AND media_tmdb_id=?", mediaType, mediaTMDBID); err != nil {
@@ -87,10 +89,11 @@ func (s *Store) ReplaceMediaKeywords(ctx context.Context, mediaType string, medi
 	if !validCatalogKey(CatalogKey{MediaType: mediaType, TMDBID: mediaTMDBID}) {
 		return fmt.Errorf("invalid media keyword identity")
 	}
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, release, err := s.beginWrite(ctx)
 	if err != nil {
 		return err
 	}
+	defer release()
 	defer tx.Rollback()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if _, err = tx.ExecContext(ctx, "DELETE FROM media_keywords WHERE media_type=? AND media_tmdb_id=?", mediaType, mediaTMDBID); err != nil {
@@ -118,10 +121,11 @@ func (s *Store) ReplaceMediaKeywords(ctx context.Context, mediaType string, medi
 }
 
 func (s *Store) ReplaceKeywordCatalog(ctx context.Context, keywords []Keyword, updatedAt time.Time) error {
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, release, err := s.beginWrite(ctx)
 	if err != nil {
 		return err
 	}
+	defer release()
 	defer tx.Rollback()
 	stamp := updatedAt.UTC().Format(time.RFC3339Nano)
 	statement, err := tx.PrepareContext(ctx, `INSERT INTO keywords(tmdb_id,name,normalized_name,updated_at) VALUES(?,?,?,?)

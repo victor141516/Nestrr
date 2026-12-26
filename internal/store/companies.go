@@ -35,10 +35,11 @@ func (s *Store) ReplaceMediaCompanies(ctx context.Context, mediaType string, med
 	if mediaType == "" || mediaTMDBID <= 0 {
 		return fmt.Errorf("invalid media company identity")
 	}
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, release, err := s.beginWrite(ctx)
 	if err != nil {
 		return err
 	}
+	defer release()
 	defer tx.Rollback()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if _, err := tx.ExecContext(ctx, "DELETE FROM media_companies WHERE media_type=? AND media_tmdb_id=?", mediaType, mediaTMDBID); err != nil {
@@ -127,10 +128,11 @@ func (s *Store) PutCompanySearch(ctx context.Context, query, language string, co
 	if normalized == "" {
 		return nil
 	}
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, release, err := s.beginWrite(ctx)
 	if err != nil {
 		return err
 	}
+	defer release()
 	defer tx.Rollback()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO company_searches(normalized_query,language,fetched_at) VALUES(?,?,?) ON CONFLICT(normalized_query,language) DO UPDATE SET fetched_at=excluded.fetched_at`, normalized, language, now); err != nil {
