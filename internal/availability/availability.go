@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/victor141516/Nestrr/internal/catalog"
 	"github.com/victor141516/Nestrr/internal/integrations"
@@ -57,6 +58,9 @@ type Resolver struct {
 	Store    *store.Store
 	Torrents *integrations.Manager
 	Plarr    *plarr.Client
+
+	mu         sync.Mutex
+	identified map[libraryName]int // TMDB IDs
 }
 
 // Resolve looks for one title.
@@ -109,6 +113,29 @@ func (r *Resolver) locate(ctx context.Context, files media.Resolver, in Input) (
 	if err != nil {
 		return "", false, err
 	}
+	path, available, err := in.find(files, name)
+	if available || err != nil || r.TMDB == nil {
+		return path, available, err
+	}
+	// The file may have a name that TMDB has changed since.
+	mediaType, id := in.subject()
+	if id <= 0 {
+		return path, false, nil
+	}
+	names, err := r.namesOf(ctx, files, mediaType, id, in.Year)
+	if err != nil {
+		return "", false, err
+	}
+	for _, name := range names {
+		if other, available, err := in.find(files, name.Title); available || err != nil {
+			return other, available, err
+		}
+	}
+	return path, false, nil
+}
+
+// find looks for the file under one name.
+func (in Input) find(files media.Resolver, name string) (string, bool, error) {
 	switch in.Kind {
 	case "movie":
 		return files.Movie(name, in.Year)
@@ -116,6 +143,18 @@ func (r *Resolver) locate(ctx context.Context, files media.Resolver, in Input) (
 		return files.Show(name)
 	default:
 		return files.Episode(name, in.Season, in.Episode)
+	}
+}
+
+// subject returns the movie or the show that gives its name to the files.
+func (in Input) subject() (mediaType string, id int) {
+	switch in.Kind {
+	case "movie":
+		return "movie", in.TMDBID
+	case "show":
+		return "tv", in.TMDBID
+	default:
+		return "tv", in.ShowTMDBID
 	}
 }
 
@@ -139,12 +178,10 @@ func (r *Resolver) download(ctx context.Context, userID int64, in Input) *integr
 // language of the user. Original names are used when they are English, and any
 // other comes from the English document of TMDB, which stays cached.
 func (r *Resolver) englishName(ctx context.Context, in Input) (string, error) {
-	kind, id, original := "movie", in.TMDBID, in.OriginalTitle
-	switch in.Kind {
-	case "show":
-		kind, original = "tv", in.OriginalShow
-	case "episode":
-		kind, id, original = "tv", in.ShowTMDBID, in.OriginalShow
+	kind, id := in.subject()
+	original := in.OriginalTitle
+	if kind == "tv" {
+		original = in.OriginalShow
 	}
 	if catalog.PrimaryLanguage(cmp.Or(in.OriginalLanguage, "und")) == "en" && strings.TrimSpace(original) != "" {
 		return original, nil
@@ -152,7 +189,7 @@ func (r *Resolver) englishName(ctx context.Context, in Input) (string, error) {
 	if id <= 0 || r.TMDB == nil {
 		return "", errors.New("canonical English TMDB identity is unavailable")
 	}
-	answer, err := r.TMDB.Get(ctx, fmt.Sprintf("/%s/%d", kind, id), url.Values{"language": {"en-US"}}, false)
+	answer, err := r.TMDB.Get(ctx, fmt.Sprintf("/%s/%d", kind, id), url.Values{"language": {libraryLanguage}}, false)
 	if err != nil {
 		return "", fmt.Errorf("could not resolve canonical English TMDB name: %w", err)
 	}

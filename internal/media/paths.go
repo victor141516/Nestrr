@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -134,6 +135,54 @@ func (r Resolver) choose(dir, stem string) (string, bool, error) {
 	return filepath.Join(dir, stem), false, nil
 }
 
+// Name is what a movie file or the folder of a show says about its title.
+type Name struct {
+	Title string
+	Year  int
+}
+
+// MovieNames returns the name of every movie file.
+func (r Resolver) MovieNames() ([]Name, error) {
+	entries, err := r.list(r.MoviesRoot)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	names := make([]Name, 0, len(entries))
+	for _, e := range entries {
+		if name, ok := movieNameOf(e); ok {
+			names = append(names, name)
+		}
+	}
+	return names, err
+}
+
+// ShowNames returns the name of the folder of every show.
+func (r Resolver) ShowNames() ([]Name, error) {
+	entries, err := r.list(r.ShowsRoot)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	names := make([]Name, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() {
+			names = append(names, Name{Title: e.Name()})
+		}
+	}
+	return names, err
+}
+
+func movieNameOf(e os.DirEntry) (Name, bool) {
+	if e.IsDir() || !IsVideo(e.Name()) {
+		return Name{}, false
+	}
+	m := movieName.FindStringSubmatch(e.Name())
+	if m == nil {
+		return Name{}, false
+	}
+	year, _ := strconv.Atoi(m[2])
+	return Name{Title: m[1], Year: year}, true
+}
+
 type LibraryEntry struct {
 	Kind    string `json:"kind"`
 	Path    string `json:"path"`
@@ -154,16 +203,11 @@ func (r Resolver) Enumerate() ([]LibraryEntry, error) {
 		return nil, err
 	}
 	for _, e := range movies {
-		if e.IsDir() || !IsVideo(e.Name()) {
+		name, ok := movieNameOf(e)
+		if !ok {
 			continue
 		}
-		m := movieName.FindStringSubmatch(e.Name())
-		if m == nil {
-			continue
-		}
-		year := 0
-		fmt.Sscanf(m[2], "%d", &year)
-		out = append(out, LibraryEntry{Kind: "movie", Path: filepath.ToSlash(filepath.Join("Movies", e.Name())), Title: m[1], Year: year})
+		out = append(out, LibraryEntry{Kind: "movie", Path: filepath.ToSlash(filepath.Join("Movies", e.Name())), Title: name.Title, Year: name.Year})
 	}
 	err = filepath.WalkDir(r.ShowsRoot, func(path string, d os.DirEntry, e error) error {
 		if e != nil {

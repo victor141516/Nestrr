@@ -5,11 +5,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/victor141516/Nestrr/internal/availability"
@@ -140,5 +142,91 @@ func TestAvailabilityAnswersInOrder(t *testing.T) {
 	s.streamAvailability(response, as(store.User{}, httptest.NewRequest(http.MethodGet, "/?items="+base64.RawURLEncoding.EncodeToString([]byte(items)), nil)))
 	if response.Body.Len() != 0 {
 		t.Errorf("a stream went on during the shutdown: %s", response.Body)
+	}
+}
+
+// searchTMDB answers searches and titles as TMDB does for a library that it has
+// partly renamed.
+func searchTMDB(t *testing.T, searches *atomic.Int32) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		switch key := r.URL.Path + "|" + q.Get("query") + "|" + q.Get("language"); key {
+		case "/search/movie|The Moon|en-US":
+			_, _ = io.WriteString(w, `{"results":[{"id":1,"title":"Killers of the Flower Moon"},{"id":2,"title":"The Moon","original_title":"Deo mun"}]}`)
+		case "/search/movie|The Moon|es-ES":
+			_, _ = io.WriteString(w, `{"results":[{"id":1,"title":"Los asesinos de la luna"},{"id":2,"title":"La luna"}]}`)
+		case "/search/movie|Ice Skater|en-US":
+			_, _ = io.WriteString(w, `{"results":[{"id":3,"title":"The Drift","original_title":"Ice Skater"}]}`)
+		case "/search/tv|El Turco|en-US":
+			_, _ = io.WriteString(w, `{"results":[{"id":4,"name":"El-Turk","original_name":"El Turco"}]}`)
+		case "/search/tv|A Plan|en-US":
+			_, _ = io.WriteString(w, `{"results":[{"id":5,"name":"A Planet"},{"id":6,"name":"Another Plan"}]}`)
+		case "/movie/3||en-US":
+			_, _ = io.WriteString(w, `{"id":3,"title":"The Drift"}`)
+		case "/tv/4||en-US":
+			_, _ = io.WriteString(w, `{"id":4,"name":"El-Turk"}`)
+		default:
+			if !strings.HasPrefix(r.URL.Path, "/search/") {
+				t.Errorf("unexpected TMDB request: %s", key)
+			}
+			_, _ = io.WriteString(w, `{"results":[]}`)
+		}
+		if strings.HasPrefix(r.URL.Path, "/search/") {
+			searches.Add(1)
+		}
+	}
+}
+
+func TestLibraryFilesBelongToTheTitleTheyAreNamedAfter(t *testing.T) {
+	s, movies, shows := newAvailabilityTestServer(t)
+	var searches atomic.Int32
+	s.availability.TMDB = newTestTMDB(t, s.Store, searchTMDB(t, &searches))
+	for _, path := range []string{
+		filepath.Join(movies, "The Moon (2023).mkv"), filepath.Join(movies, "Ice Skater (2026).mkv"),
+		filepath.Join(shows, "El Turco", "Season 1", "El Turco S01E01.mkv"), filepath.Join(shows, "A Plan", "Season 1", "A Plan S01E01.mkv"),
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	for _, test := range []struct {
+		name      string
+		in        availability.Input
+		available bool
+	}{
+		{"renamed movie", availability.Input{Kind: "movie", TMDBID: 3, Year: 2026}, true},
+		{"renamed show", availability.Input{Kind: "show", TMDBID: 4}, true},
+		{"episode of a renamed show", availability.Input{Kind: "episode", TMDBID: 40, ShowTMDBID: 4, Season: 1, Episode: 1}, true},
+		{"missing episode", availability.Input{Kind: "episode", TMDBID: 41, ShowTMDBID: 4, Season: 1, Episode: 2}, false},
+		{"title with similar words", availability.Input{Kind: "movie", TMDBID: 1, OriginalTitle: "Killers of the Flower Moon", OriginalLanguage: "en", Year: 2023}, false},
+		{"doubtful show", availability.Input{Kind: "show", TMDBID: 5, OriginalShow: "A Planet", OriginalLanguage: "en"}, false},
+	} {
+		if got := s.availability.Resolve(ctx, 0, test.in); got.Available != test.available || got.Error != "" {
+			t.Errorf("%s: %#v", test.name, got)
+		}
+	}
+	items, err := s.availability.Library(ctx, "es-ES")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]int{}
+	for _, item := range items {
+		ids[item.Title] = item.TMDBID
+		if item.Title == "The Moon" && !strings.Contains(string(item.Metadata), "La luna") {
+			t.Errorf("not in the language of the user: %s", item.Metadata)
+		}
+	}
+	if want := map[string]int{"The Moon": 2, "Ice Skater": 3, "El Turco": 4, "A Plan": 0}; !maps.Equal(ids, want) {
+		t.Fatalf("identified %v, want %v", ids, want)
+	}
+	asked := searches.Load()
+	s.availability.Resolve(ctx, 0, availability.Input{Kind: "movie", TMDBID: 3, Year: 2026})
+	if searches.Load() != asked {
+		t.Fatal("TMDB was asked again about a known library")
 	}
 }
