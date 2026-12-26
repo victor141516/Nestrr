@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,15 +19,20 @@ import (
 	"github.com/victor141516/Nestrr/internal/store"
 )
 
+// refreshWorkers is how many documents are refreshed at once. A big library
+// expires all of it together, and TMDB would refuse to answer everybody.
+const refreshWorkers = 3
+
 type Client struct {
 	BaseURL, Token string
 	TTL            time.Duration
 	HTTP           *http.Client
 	Store          *store.Store
 	Log            *slog.Logger
-	refreshing     sync.Map
 
 	mu         sync.Mutex
+	waiting    map[string]string // expired documents to refresh, by cache key
+	workers    int
 	closing    bool
 	background sync.WaitGroup
 }
@@ -71,12 +77,39 @@ func (c *Client) GetUncached(ctx context.Context, path string, query url.Values)
 func (c *Client) refreshLater(key, target string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.closing {
-		c.background.Go(func() { c.refresh(key, target) })
+	if _, waiting := c.waiting[key]; c.closing || waiting {
+		return
+	}
+	if c.waiting == nil {
+		c.waiting = map[string]string{}
+	}
+	c.waiting[key] = target
+	if c.workers < refreshWorkers {
+		c.workers++
+		c.background.Go(c.refreshWaiting)
 	}
 }
 
-// Close waits for the refreshes in the background, and prevents others.
+// refreshWaiting refreshes documents until none is waiting.
+func (c *Client) refreshWaiting() {
+	for {
+		c.mu.Lock()
+		var key, target string
+		for key, target = range c.waiting {
+			break
+		}
+		if key == "" || c.closing {
+			c.workers--
+			c.mu.Unlock()
+			return
+		}
+		delete(c.waiting, key)
+		c.mu.Unlock()
+		c.refresh(key, target)
+	}
+}
+
+// Close waits for the refreshes that are running, and prevents others.
 func (c *Client) Close() {
 	c.mu.Lock()
 	c.closing = true
@@ -113,14 +146,10 @@ func cacheKey(target string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (c *Client) refresh(key, u string) {
-	if _, loaded := c.refreshing.LoadOrStore(key, true); loaded {
-		return
-	}
-	defer c.refreshing.Delete(key)
+func (c *Client) refresh(key, target string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	if _, err := c.fetchAndCache(ctx, key, u); err != nil {
+	if _, err := c.fetchAndCache(ctx, key, target); err != nil {
 		c.Log.Warn("TMDB stale cache refresh failed", "operation", "tmdb.refresh", "error", err)
 	}
 }
@@ -136,12 +165,35 @@ func (c *Client) fetchAndCache(ctx context.Context, key, target string) (Respons
 	return response, nil
 }
 
-// fetch returns an error together with the response when TMDB answers with
-// anything but success.
+const (
+	fetchAttempts = 4
+	maxFetchPause = 5 * time.Second
+)
+
+// fetch asks again for as long as TMDB is too busy, a few times. It returns an
+// error together with the response when that is anything but success.
 func (c *Client) fetch(ctx context.Context, target string) (Response, error) {
+	for attempt := 1; ; attempt++ {
+		response, pause, err := c.ask(ctx, target)
+		if response.Status != http.StatusTooManyRequests || attempt == fetchAttempts {
+			return response, err
+		}
+		if pause <= 0 {
+			pause = time.Duration(attempt) * 500 * time.Millisecond
+		}
+		select {
+		case <-ctx.Done():
+			return response, err
+		case <-time.After(min(pause, maxFetchPause)):
+		}
+	}
+}
+
+// ask also returns how long TMDB wants to be left alone, if it says so.
+func (c *Client) ask(ctx context.Context, target string) (answer Response, pause time.Duration, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return Response{}, err
+		return Response{}, 0, err
 	}
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
@@ -149,19 +201,20 @@ func (c *Client) fetch(ctx context.Context, target string) (Response, error) {
 	req.Header.Set("Accept", "application/json")
 	res, err := c.HTTP.Do(req)
 	if err != nil {
-		return Response{}, fmt.Errorf("TMDB request failed: %w", err)
+		return Response{}, 0, fmt.Errorf("TMDB request failed: %w", err)
 	}
 	defer res.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
 	if err != nil {
-		return Response{}, err
+		return Response{}, 0, err
 	}
 	response := Response{Status: res.StatusCode, ContentType: res.Header.Get("Content-Type"), Body: body}
 	if response.ContentType == "" {
 		response.ContentType = "application/json"
 	}
 	if res.StatusCode/100 != 2 {
-		return response, fmt.Errorf("TMDB returned status %d", res.StatusCode)
+		seconds, _ := strconv.Atoi(res.Header.Get("Retry-After"))
+		return response, time.Duration(seconds) * time.Second, fmt.Errorf("TMDB returned status %d", res.StatusCode)
 	}
-	return response, nil
+	return response, 0, nil
 }

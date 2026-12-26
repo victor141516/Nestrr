@@ -68,12 +68,53 @@ func TestExpiredDocumentIsReturnedAndRefreshed(t *testing.T) {
 	if second := get(); string(second.Body) != "1" || !second.Stale {
 		t.Fatalf("second: %s %v", second.Body, second.Stale)
 	}
-	c.Close()
+	c.background.Wait()
 	if third := get(); string(third.Body) != "2" {
 		t.Fatalf("it was not refreshed: %s", third.Body)
 	}
 	c.Close()
-	if calls.Load() != 2 {
-		t.Fatalf("a refresh began while closing: %d calls", calls.Load())
+	before := calls.Load()
+	get()
+	c.background.Wait()
+	if calls.Load() != before {
+		t.Fatal("a refresh began after closing")
+	}
+}
+
+func TestExpiredLibraryDoesNotFloodTMDB(t *testing.T) {
+	var running, most atomic.Int32
+	busy := atomic.Bool{}
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if busy.CompareAndSwap(true, false) {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		most.Store(max(most.Load(), running.Add(1)))
+		time.Sleep(2 * time.Millisecond)
+		running.Add(-1)
+		_, _ = io.WriteString(w, "{}")
+	}))
+	defer up.Close()
+	s, err := store.Open(filepath.Join(t.TempDir(), "cache.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	c := Client{BaseURL: up.URL, HTTP: up.Client(), Store: s, Log: slog.New(slog.DiscardHandler)}
+	for range 2 { // the second time, everything has expired
+		for id := range 60 {
+			if _, err := c.Get(context.Background(), fmt.Sprintf("/movie/%d", id), nil, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	busy.Store(true)
+	if answer, err := c.Get(context.Background(), "/movie/new", nil, false); err != nil || answer.Status != http.StatusOK {
+		t.Fatalf("a busy moment of TMDB reached the user: %d %v", answer.Status, err)
+	}
+	c.Close()
+	if most.Load() > refreshWorkers+1 {
+		t.Fatalf("%d requests at once", most.Load())
 	}
 }

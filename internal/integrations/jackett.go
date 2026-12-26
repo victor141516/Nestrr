@@ -1,6 +1,7 @@
 package integrations
 
 import (
+	"cmp"
 	"context"
 	"encoding/xml"
 	"errors"
@@ -46,8 +47,29 @@ func (m *Manager) get(ctx context.Context, target string) (*http.Response, error
 	return upstream.Do(m.HTTP, request)
 }
 
-func (m *Manager) jackettConfig(ctx context.Context) (*http.Response, error) {
-	return m.get(ctx, m.JackettHost+"/api/v2.0/server/config?apikey="+url.QueryEscape(m.JackettKey))
+// checkJackett asks what can be searched for. That needs a valid API key, but
+// unlike the rest of the API, no administrator session.
+func (m *Manager) checkJackett(ctx context.Context) (problem string, err error) {
+	response, err := m.get(ctx, m.JackettHost+"/api/v2.0/indexers/all/results/torznab/api?t=caps&apikey="+url.QueryEscape(m.JackettKey))
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+	if response.StatusCode/100 != 2 {
+		return fmt.Sprintf("HTTP %d", response.StatusCode), nil
+	}
+	// Errors, such as an invalid key, are also answered with success.
+	var answer struct {
+		XMLName     xml.Name
+		Description string `xml:"description,attr"`
+	}
+	if err := xml.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&answer); err != nil {
+		return "invalid response", nil
+	}
+	if answer.XMLName.Local == "error" {
+		return cmp.Or(answer.Description, "rejected"), nil
+	}
+	return "", nil
 }
 
 func (m *Manager) Search(ctx context.Context, query string) ([]SearchResult, error) {

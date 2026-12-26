@@ -17,11 +17,11 @@ var searches atomic.Int64
 func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
-	mux.HandleFunc("/api/v2.0/server/config", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"appVersion":"mock-jackett-e2e"}`))
-	})
 	mux.HandleFunc("/api/v2.0/indexers/all/results/torznab/api", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("t") == "caps" {
+			_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?><caps><server title="Jackett"/></caps>`))
+			return
+		}
 		searches.Add(1)
 		query := strings.TrimSpace(r.URL.Query().Get("q"))
 		magnet := "magnet:?xt=urn:btih:" + infoHash + "&dn=" + releaseName

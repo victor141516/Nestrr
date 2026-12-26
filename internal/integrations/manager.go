@@ -2,7 +2,6 @@ package integrations
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -70,14 +69,14 @@ func (m *Manager) check(ctx context.Context) {
 	defer cancel()
 	var services sync.WaitGroup
 	for name, service := range map[string]struct {
-		host string
-		ask  func(context.Context) (*http.Response, error)
+		host  string
+		check func(context.Context) (problem string, err error)
 	}{
-		"jackett":     {m.JackettHost, m.jackettConfig},
-		"qbittorrent": {m.QBHost, func(ctx context.Context) (*http.Response, error) { return m.qb(ctx, "app/version", "", nil) }},
+		"jackett":     {m.JackettHost, m.checkJackett},
+		"qbittorrent": {m.QBHost, m.checkQB},
 	} {
 		services.Go(func() {
-			status := m.health(ctx, name, service.host, service.ask)
+			status := m.health(ctx, name, service.host, service.check)
 			m.mu.Lock()
 			defer m.mu.Unlock()
 			m.statuses[name] = status
@@ -86,22 +85,18 @@ func (m *Manager) check(ctx context.Context) {
 	services.Wait()
 }
 
-func (m *Manager) health(ctx context.Context, name, host string, ask func(context.Context) (*http.Response, error)) Status {
+func (m *Manager) health(ctx context.Context, name, host string, check func(context.Context) (string, error)) Status {
 	status := Status{Configured: host != "", CheckedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	if host == "" {
 		status.Message = "not configured"
 		return status
 	}
-	response, err := ask(ctx)
+	problem, err := check(ctx)
 	if err != nil {
 		status.Message = "unreachable"
 		m.Log.Warn("integration health failed", "integration", name, "operation", "health", "error", err)
 		return status
 	}
-	response.Body.Close()
-	status.Healthy = response.StatusCode/100 == 2
-	if !status.Healthy {
-		status.Message = fmt.Sprintf("HTTP %d", response.StatusCode)
-	}
+	status.Healthy, status.Message = problem == "", problem
 	return status
 }

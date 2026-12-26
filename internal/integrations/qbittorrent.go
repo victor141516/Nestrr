@@ -54,6 +54,18 @@ func (m *Manager) sendQB(ctx context.Context, path, contentType string, body []b
 	return m.HTTP.Do(request)
 }
 
+func (m *Manager) checkQB(ctx context.Context) (problem string, err error) {
+	response, err := m.qb(ctx, "app/version", "", nil)
+	if err != nil {
+		return "", err
+	}
+	response.Body.Close()
+	if response.StatusCode/100 != 2 {
+		problem = fmt.Sprintf("HTTP %d", response.StatusCode)
+	}
+	return problem, nil
+}
+
 func (m *Manager) loginQB(ctx context.Context) error {
 	form := url.Values{"username": {m.QBUser}, "password": {m.QBPass}}
 	response, err := m.sendQB(ctx, "auth/login", formType, []byte(form.Encode()))

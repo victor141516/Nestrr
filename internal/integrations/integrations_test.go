@@ -287,3 +287,24 @@ func TestFailuresDoNotRevealTheAPIKey(t *testing.T) {
 		t.Fatalf("API key in %v / %s", err, logged.String())
 	}
 }
+
+func TestJackettHealthOnlyNeedsItsAPIKey(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case !strings.HasSuffix(r.URL.Path, "/torznab/api"): // the rest needs an administrator session
+			w.WriteHeader(http.StatusUnauthorized)
+		case r.URL.Query().Get("apikey") != "right":
+			_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><error code="100" description="Invalid API Key" />`)
+		default:
+			_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><caps><server title="Jackett" /></caps>`)
+		}
+	}))
+	defer server.Close()
+	for key, message := range map[string]string{"right": "", "wrong": "Invalid API Key"} {
+		m := New(server.URL, key, "", "", "", slog.New(slog.DiscardHandler))
+		m.check(context.Background())
+		if got := m.Statuses()["jackett"]; got.Healthy != (message == "") || got.Message != message {
+			t.Errorf("key %q: %#v", key, got)
+		}
+	}
+}
