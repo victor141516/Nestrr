@@ -31,9 +31,9 @@ func TestWatchPartyCreationKeepsAPIKeyOnServer(t *testing.T) {
 		_, _ = w.Write([]byte(`{"roomId":"room-123","playerUrl":"https://plarr.example/#/play/id?room=room-123&playbackToken=short-lived"}`))
 	}))
 	defer plarr.Close()
-	s.Config.PlarrAPIKey = "server-secret"
-	s.Config.PlarrInternalHost = plarr.URL
-	s.HTTP = plarr.Client()
+	s.plarr.APIKey = "server-secret"
+	s.plarr.InternalHost = plarr.URL
+	s.plarr.HTTP = plarr.Client()
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/playback/rooms", strings.NewReader(`{"kind":"movie","tmdbId":10,"title":"Example","originalTitle":"Example","originalLanguage":"en","year":2026}`))
 	response := httptest.NewRecorder()
 	s.createPlaybackRoom(response, request)

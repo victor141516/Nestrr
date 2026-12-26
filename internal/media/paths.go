@@ -36,7 +36,34 @@ func SanitizeTitle(value string) (string, error) {
 }
 func IsVideo(path string) bool { return supported[strings.ToLower(filepath.Ext(path))] }
 
-type Resolver struct{ MoviesRoot, ShowsRoot string }
+// Resolver finds the files that Chiprr has organized.
+type Resolver struct {
+	MoviesRoot, ShowsRoot string
+	listed                map[string]listing
+}
+
+type listing struct {
+	entries []os.DirEntry
+	err     error
+}
+
+// Batch returns a resolver that lists every directory at most once. It is for
+// a single request, and for a single goroutine.
+func (r Resolver) Batch() Resolver {
+	r.listed = map[string]listing{}
+	return r
+}
+
+func (r Resolver) list(dir string) ([]os.DirEntry, error) {
+	if known, ok := r.listed[dir]; ok {
+		return known.entries, known.err
+	}
+	entries, err := os.ReadDir(dir)
+	if r.listed != nil {
+		r.listed[dir] = listing{entries, err}
+	}
+	return entries, err
+}
 
 func (r Resolver) Movie(title string, year int) (string, bool, error) {
 	title, err := SanitizeTitle(title)
@@ -47,7 +74,7 @@ func (r Resolver) Movie(title string, year int) (string, bool, error) {
 	if year > 0 {
 		stem += fmt.Sprintf(" (%d)", year)
 	}
-	return choose(r.MoviesRoot, stem)
+	return r.choose(r.MoviesRoot, stem)
 }
 func (r Resolver) Episode(show string, season, episode int) (string, bool, error) {
 	if season <= 0 || episode <= 0 {
@@ -59,7 +86,7 @@ func (r Resolver) Episode(show string, season, episode int) (string, bool, error
 	}
 	dir := filepath.Join(r.ShowsRoot, show, fmt.Sprintf("Season %d", season))
 	stem := fmt.Sprintf("%s S%02dE%02d", show, season, episode)
-	return choose(dir, stem)
+	return r.choose(dir, stem)
 }
 func (r Resolver) Show(show string) (string, bool, error) {
 	show, err := SanitizeTitle(show)
@@ -83,8 +110,8 @@ func (r Resolver) Show(show string) (string, bool, error) {
 	})
 	return dir, available, err
 }
-func choose(dir, stem string) (string, bool, error) {
-	entries, err := os.ReadDir(dir)
+func (r Resolver) choose(dir, stem string) (string, bool, error) {
+	entries, err := r.list(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return filepath.Join(dir, stem), false, nil
 	}

@@ -4,17 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
-	"time"
 
-	"github.com/victor141516/Nestrr/internal/auth"
 	"github.com/victor141516/Nestrr/internal/store"
-	"github.com/victor141516/Nestrr/internal/tmdb"
 )
 
 func peopleTestServer(t *testing.T, upstream http.Handler) (*Server, *store.Store, store.User) {
@@ -28,45 +24,7 @@ func peopleTestServer(t *testing.T, upstream http.Handler) (*Server, *store.Stor
 	if err != nil {
 		t.Fatal(err)
 	}
-	remote := httptest.NewServer(upstream)
-	t.Cleanup(remote.Close)
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return &Server{
-		Store: database,
-		TMDB: &tmdb.Client{
-			BaseURL: remote.URL,
-			Token:   "token",
-			TTL:     time.Hour,
-			HTTP:    remote.Client(),
-			Store:   database,
-			Log:     logger,
-		},
-		Log: logger,
-	}, database, user
-}
-
-func requestWithUser(method, target string, userID int64) *http.Request {
-	request := httptest.NewRequest(method, target, nil)
-	return request.WithContext(context.WithValue(request.Context(), claimsKey, auth.Claims{UserID: userID}))
-}
-
-func TestParseMediaCreditsRetainsCastAndExactCrewJobs(t *testing.T) {
-	people, credits, err := parseMediaCredits("movie", 42, []byte(`{
-		"cast":[{"id":1,"name":"Actor","character":"Lead","order":0,"credit_id":"cast-1"}],
-		"crew":[
-			{"id":2,"name":"Director","department":"Directing","job":"Director","credit_id":"crew-2"},
-			{"id":3,"name":"Writer","department":"Writing","job":"Screenplay","credit_id":"crew-3"}
-		]
-	}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(people) != 3 || len(credits) != 3 {
-		t.Fatalf("people=%d credits=%d", len(people), len(credits))
-	}
-	if credits[1].CreditKind != "crew" || credits[1].Job != "Director" || credits[2].Job != "Screenplay" {
-		t.Fatalf("crew jobs were not preserved: %#v", credits)
-	}
+	return newTestServer(Options{Store: database, TMDB: newTestTMDB(t, database, upstream.ServeHTTP)}), database, user
 }
 
 func TestPeopleSearchCachesRemoteResultsForTheSpecializedQuery(t *testing.T) {
@@ -81,7 +39,7 @@ func TestPeopleSearchCachesRemoteResultsForTheSpecializedQuery(t *testing.T) {
 
 	for range 2 {
 		response := httptest.NewRecorder()
-		service.peopleSearch(response, requestWithUser(http.MethodGet, "/api/v1/people/search?q=margot&phase=remote", user.ID))
+		service.peopleSearch(response, as(user, httptest.NewRequest(http.MethodGet, "/api/v1/people/search?q=margot&phase=remote", nil)))
 		if response.Code != http.StatusOK {
 			t.Fatalf("search returned %d: %s", response.Code, response.Body.String())
 		}
@@ -112,7 +70,7 @@ func TestDiscoverMoviesByPeopleOnlyReturnsExactDirectorCredits(t *testing.T) {
 		}
 	}))
 	response := httptest.NewRecorder()
-	service.discoverMoviesByPeople(response, requestWithUser(http.MethodGet, "/api/v1/people/discover/movie?directors=10&with_cast=20&page=1", user.ID))
+	service.discoverMoviesByPeople(response, as(user, httptest.NewRequest(http.MethodGet, "/api/v1/people/discover/movie?directors=10&with_cast=20&page=1", nil)))
 	if response.Code != http.StatusOK {
 		t.Fatalf("discover returned %d: %s", response.Code, response.Body.String())
 	}

@@ -34,9 +34,9 @@ func TestPlaybackGrantResolvesMediaServerSideAndKeepsAPIKeyPrivate(t *testing.T)
 		_, _ = w.Write([]byte(`{"playbackToken":"temporary-token"}`))
 	}))
 	t.Cleanup(plarr.Close)
-	s.Config.PlarrAPIKey = "shared-secret"
-	s.Config.PlarrInternalHost = plarr.URL
-	s.HTTP = plarr.Client()
+	s.plarr.APIKey = "shared-secret"
+	s.plarr.InternalHost = plarr.URL
+	s.plarr.HTTP = plarr.Client()
 
 	body := `{"kind":"movie","tmdbId":10,"title":"Example","originalTitle":"Example","originalLanguage":"en","year":2026}`
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/playback/grant", strings.NewReader(body))

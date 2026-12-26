@@ -15,10 +15,10 @@ func TestPeopleSearchAndCreditRelations(t *testing.T) {
 		{TMDBID: 20, Name: "Martin Scorsese", KnownForDepartment: "Directing", Popularity: 40},
 	}
 	credits := []MediaCredit{
-		{MediaType: "movie", MediaTMDBID: 1, CreditKey: "cast-10", PersonTMDBID: 10, CreditKind: "cast", Character: "Lead", Order: 0},
-		{MediaType: "movie", MediaTMDBID: 1, CreditKey: "crew-20", PersonTMDBID: 20, CreditKind: "crew", Department: "Directing", Job: "Director"},
+		{CreditKey: "cast-10", PersonTMDBID: 10, CreditKind: "cast", Character: "Lead", Order: 0},
+		{CreditKey: "crew-20", PersonTMDBID: 20, CreditKind: "crew", Department: "Directing", Job: "Director"},
 	}
-	if err := database.ReplaceMediaCredits(ctx, "movie", 1, people, credits); err != nil {
+	if err := database.ReplaceMediaCredits(ctx, CatalogKey{MediaType: "movie", TMDBID: 1}, people, credits); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.PutMetadata(ctx, "movie", 1, "es-ES", []byte(`{"id":1,"title":"Una película"}`)); err != nil {

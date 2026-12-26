@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/victor141516/Nestrr/internal/auth"
 	"github.com/victor141516/Nestrr/internal/store"
 	"github.com/victor141516/Nestrr/internal/tmdb"
@@ -20,11 +19,7 @@ import (
 
 func catalogDetailRequest(user store.User, target string) *http.Request {
 	request := httptest.NewRequest(http.MethodGet, target, nil)
-	route := chi.NewRouteContext()
-	route.URLParams.Add("*", "movie/42")
-	ctx := context.WithValue(request.Context(), chi.RouteCtxKey, route)
-	ctx = context.WithValue(ctx, claimsKey, auth.Claims{UserID: user.ID, IsAdmin: user.IsAdmin})
-	return request.WithContext(ctx)
+	return as(user, request, "*", "movie/42")
 }
 
 func TestCatalogMetadataIsSharedAndUsesOneNormalizedEffectiveLanguage(t *testing.T) {
@@ -51,11 +46,11 @@ func TestCatalogMetadataIsSharedAndUsesOneNormalizedEffectiveLanguage(t *testing
 	}))
 	defer upstream.Close()
 	tmdbClient := &tmdb.Client{BaseURL: upstream.URL, TTL: time.Hour, HTTP: upstream.Client(), Store: database, Log: slog.Default()}
-	server := &Server{Store: database, TMDB: tmdbClient, Log: slog.Default()}
+	server := newTestServer(Options{Store: database, TMDB: tmdbClient})
 
 	for _, user := range []store.User{admin, member} {
 		response := httptest.NewRecorder()
-		server.catalog(response, catalogDetailRequest(user, "/api/v1/catalog/movie/42"))
+		server.fetchCatalog(response, catalogDetailRequest(user, "/api/v1/catalog/movie/42"))
 		if response.Code != http.StatusOK {
 			t.Fatalf("user %d status=%d body=%s", user.ID, response.Code, response.Body.String())
 		}
@@ -67,14 +62,14 @@ func TestCatalogMetadataIsSharedAndUsesOneNormalizedEffectiveLanguage(t *testing
 	request := catalogDetailRequest(member, "/api/v1/catalog/movie/42?language=en_us")
 	request.URL.RawQuery = url.Values{"language": {"en_us"}}.Encode()
 	response := httptest.NewRecorder()
-	server.catalog(response, request)
+	server.fetchCatalog(response, request)
 	if response.Code != http.StatusOK || requests != 2 || seenLanguages[1] != "en-US" {
 		t.Fatalf("explicit language was not normalized consistently: status=%d requests=%d languages=%#v", response.Code, requests, seenLanguages)
 	}
 	response = httptest.NewRecorder()
 	request = catalogDetailRequest(admin, "/api/v1/catalog/movie/42?language=EN-us")
 	request.URL.RawQuery = url.Values{"language": {"EN-us"}}.Encode()
-	server.catalog(response, request)
+	server.fetchCatalog(response, request)
 	if response.Code != http.StatusOK || requests != 2 {
 		t.Fatalf("normalized explicit language was not shared: status=%d requests=%d", response.Code, requests)
 	}
@@ -93,7 +88,7 @@ func TestOnlyAdministratorCanClearSharedMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager := &auth.Manager{Store: database, Secret: []byte("12345678901234567890123456789012"), AccessTTL: time.Hour, RefreshTTL: time.Hour}
-	server := &Server{Store: database, Auth: manager, Log: slog.Default()}
+	server := newTestServer(Options{Store: database, Auth: manager})
 	handler := server.Handler()
 	tokenFor := func(user store.User) string {
 		tokens, issueErr := manager.Issue(ctx, user, 0)

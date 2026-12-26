@@ -10,7 +10,7 @@ func TestSearchLocalCatalogIndexesCanonicalTranslationsAndLocalizedMetadata(t *t
 	database := testStore(t)
 	ctx := context.Background()
 	features, _ := json.Marshal(CatalogFeatures{Genres: []int{18}})
-	if err := database.PutCatalogMedia(ctx, CatalogMedia{
+	if err := database.PutCompleteMedia(ctx, CompleteMedia{Catalog: CatalogMedia{
 		CatalogKey: CatalogKey{MediaType: "movie", TMDBID: 101},
 		Payload: []byte(`{
 			"id":101,"title":"Inglourious Basterds","original_title":"Inglourious Basterds","popularity":40,
@@ -20,7 +20,7 @@ func TestSearchLocalCatalogIndexesCanonicalTranslationsAndLocalizedMetadata(t *t
 		Title:         "Inglourious Basterds",
 		OriginalTitle: "Inglourious Basterds",
 		Popularity:    40,
-	}); err != nil {
+	}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.PutMetadata(ctx, "movie", 202, "es-ES", []byte(`{"id":202,"title":"Malditos de nuevo"}`)); err != nil {
@@ -48,12 +48,12 @@ func TestSearchLocalCatalogReplacesStaleTitleAliases(t *testing.T) {
 	ctx := context.Background()
 	features, _ := json.Marshal(CatalogFeatures{})
 	media := CatalogMedia{CatalogKey: CatalogKey{MediaType: "movie", TMDBID: 9}, Features: features, Title: "Old title", Payload: []byte(`{"id":9,"title":"Old title"}`)}
-	if err := database.PutCatalogMedia(ctx, media); err != nil {
+	if err := database.PutCompleteMedia(ctx, CompleteMedia{Catalog: media}); err != nil {
 		t.Fatal(err)
 	}
 	media.Title = "New title"
 	media.Payload = []byte(`{"id":9,"title":"New title"}`)
-	if err := database.PutCatalogMedia(ctx, media); err != nil {
+	if err := database.PutCompleteMedia(ctx, CompleteMedia{Catalog: media}); err != nil {
 		t.Fatal(err)
 	}
 	if _, total, err := database.SearchLocalCatalog(ctx, "movie", "old title", "en-US", 20); err != nil || total != 0 {

@@ -12,9 +12,12 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/victor141516/Nestrr/internal/store"
+	"github.com/victor141516/Nestrr/internal/tmdb"
+	"github.com/victor141516/Nestrr/internal/upstream"
 )
 
 // MDBList allows 10 IDs per rating request for free accounts (100 for
@@ -27,25 +30,54 @@ type Reference struct {
 	IMDbID    string
 }
 
+// A provider that fails is left alone for a while: otherwise every page of the
+// catalogue would wait for it.
+const (
+	lookupTimeout = 8 * time.Second
+	pauseAfter    = time.Minute
+)
+
 type Service struct {
 	MDBListBaseURL string
 	MDBListAPIKey  string
 	OMDbBaseURL    string
 	OMDbAPIKey     string
 	HTTP           *http.Client
-	Store          *store.Store
-	Log            *slog.Logger
+	// TMDB finds the IMDb identifier of shows, which their listings lack.
+	TMDB  *tmdb.Client
+	Store *store.Store
+	Log   *slog.Logger
+
+	mu     sync.Mutex
+	paused map[string]time.Time
+}
+
+// available tells whether a provider can be asked now.
+func (s *Service) available(provider string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return time.Now().After(s.paused[provider])
+}
+
+func (s *Service) failed(ctx context.Context, provider, mediaType string, err error) {
+	if ctx.Err() != nil {
+		return // the client left; that says nothing about the provider
+	}
+	s.warn("rating lookup failed", provider, mediaType, err)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.paused == nil {
+		s.paused = map[string]time.Time{}
+	}
+	s.paused[provider] = time.Now().Add(pauseAfter)
 }
 
 func (s *Service) Enabled() bool {
 	return s != nil && (s.MDBListAPIKey != "" || s.OMDbAPIKey != "")
 }
 
-func (s *Service) OMDbEnabled() bool {
-	return s != nil && s.OMDbAPIKey != ""
-}
-
-func key(mediaType string, tmdbID int) string {
+// Key identifies a title in the result of Resolve.
+func Key(mediaType string, tmdbID int) string {
 	return mediaType + ":" + strconv.Itoa(tmdbID)
 }
 
@@ -74,7 +106,7 @@ func (s *Service) Resolve(ctx context.Context, references []Reference, force boo
 		if !ok {
 			continue
 		}
-		lookupKey := key(reference.MediaType, reference.TMDBID)
+		lookupKey := Key(reference.MediaType, reference.TMDBID)
 		if existing, found := unique[lookupKey]; found {
 			if existing.IMDbID == "" && reference.IMDbID != "" {
 				unique[lookupKey] = reference
@@ -112,13 +144,16 @@ func (s *Service) Resolve(ctx context.Context, references []Reference, force boo
 			for start := 0; start < len(group); start += maxMDBListBatch {
 				end := min(start+maxMDBListBatch, len(group))
 				batch := group[start:end]
+				if !s.available("mdblist") {
+					break
+				}
 				scores, err := s.resolveMDBList(ctx, mediaType, batch)
 				if err != nil {
-					s.warn("MDBList rating lookup failed", "mdblist", mediaType, err)
+					s.failed(ctx, "mdblist", mediaType, err)
 					continue
 				}
 				for _, reference := range batch {
-					lookupKey := key(reference.MediaType, reference.TMDBID)
+					lookupKey := Key(reference.MediaType, reference.TMDBID)
 					checked[lookupKey] = "mdblist"
 					if score, found := scores[reference.TMDBID]; found {
 						rating := newRating(reference, score, true, "mdblist")
@@ -132,13 +167,19 @@ func (s *Service) Resolve(ctx context.Context, references []Reference, force boo
 
 	if s.OMDbAPIKey != "" {
 		for _, reference := range pending {
-			lookupKey := key(reference.MediaType, reference.TMDBID)
-			if _, ok := resolved[lookupKey]; ok || reference.IMDbID == "" {
+			lookupKey := Key(reference.MediaType, reference.TMDBID)
+			if _, ok := resolved[lookupKey]; ok || !s.available("omdb") {
+				continue
+			}
+			if reference.IMDbID == "" {
+				reference.IMDbID = s.findIMDbID(ctx, reference, force)
+			}
+			if reference.IMDbID == "" {
 				continue
 			}
 			score, found, valid, err := s.resolveOMDb(ctx, reference.IMDbID)
 			if err != nil {
-				s.warn("OMDb rating lookup failed", "omdb", reference.MediaType, err)
+				s.failed(ctx, "omdb", reference.MediaType, err)
 				continue
 			}
 			if !valid {
@@ -154,7 +195,7 @@ func (s *Service) Resolve(ctx context.Context, references []Reference, force boo
 	}
 
 	for _, reference := range pending {
-		lookupKey := key(reference.MediaType, reference.TMDBID)
+		lookupKey := Key(reference.MediaType, reference.TMDBID)
 		if _, ok := resolved[lookupKey]; ok {
 			continue
 		}
@@ -169,6 +210,21 @@ func (s *Service) Resolve(ctx context.Context, references []Reference, force boo
 		}
 	}
 	return resolved
+}
+
+func (s *Service) findIMDbID(ctx context.Context, reference Reference, force bool) string {
+	if s.TMDB == nil || reference.MediaType != "tv" {
+		return ""
+	}
+	answer, err := s.TMDB.Get(ctx, fmt.Sprintf("/tv/%d/external_ids", reference.TMDBID), nil, force)
+	if err != nil {
+		return ""
+	}
+	var external struct {
+		IMDbID string `json:"imdb_id"`
+	}
+	_ = json.Unmarshal(answer.Body, &external)
+	return external.IMDbID
 }
 
 func newRating(reference Reference, score int, found bool, provider string) store.ExternalRating {
@@ -195,6 +251,8 @@ func (s *Service) warn(message, provider, mediaType string, err error) {
 }
 
 func (s *Service) resolveMDBList(ctx context.Context, mediaType string, references []Reference) (map[int]int, error) {
+	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	defer cancel()
 	providerType := mediaType
 	if providerType == "tv" {
 		providerType = "show"
@@ -219,7 +277,7 @@ func (s *Service) resolveMDBList(ctx context.Context, mediaType string, referenc
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/json")
-	res, err := s.HTTP.Do(req)
+	res, err := upstream.Do(s.HTTP, req)
 	if err != nil {
 		return nil, err
 	}
@@ -360,6 +418,8 @@ func percentage(value any) (int, bool) {
 }
 
 func (s *Service) resolveOMDb(ctx context.Context, imdbID string) (score int, found bool, valid bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	defer cancel()
 	endpoint, err := url.Parse(s.OMDbBaseURL + "/")
 	if err != nil {
 		return 0, false, false, err
@@ -373,7 +433,7 @@ func (s *Service) resolveOMDb(ctx context.Context, imdbID string) (score int, fo
 		return 0, false, false, err
 	}
 	req.Header.Set("Accept", "application/json")
-	res, err := s.HTTP.Do(req)
+	res, err := upstream.Do(s.HTTP, req)
 	if err != nil {
 		return 0, false, false, err
 	}

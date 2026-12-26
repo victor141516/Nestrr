@@ -15,7 +15,7 @@ func TestCatalogMediaHydrationReplacesStagedCandidate(t *testing.T) {
 		t.Fatalf("stage candidate: added=%d err=%v", added, err)
 	}
 	features, _ := json.Marshal(CatalogFeatures{Genres: []int{12}})
-	if err := database.PutCatalogMedia(ctx, CatalogMedia{CatalogKey: key, Payload: []byte(`{"id":42,"title":"Complete"}`), Features: features, Title: "Complete"}); err != nil {
+	if err := database.PutCompleteMedia(ctx, CompleteMedia{Catalog: CatalogMedia{CatalogKey: key, Payload: []byte(`{"id":42,"title":"Complete"}`), Features: features, Title: "Complete"}}); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := database.CatalogMediaByKey(ctx, key)
@@ -28,7 +28,7 @@ func TestCatalogMediaHydrationReplacesStagedCandidate(t *testing.T) {
 	}
 }
 
-func TestRecommendationSeedsPreferFavoritesAndExcludeKnownMedia(t *testing.T) {
+func TestRecommendationSeedsPreferFavorites(t *testing.T) {
 	database := testStore(t)
 	ctx := context.Background()
 	user, _ := database.CreateFirstAdmin(ctx, "admin", "hash", "en-US")
@@ -49,10 +49,6 @@ func TestRecommendationSeedsPreferFavoritesAndExcludeKnownMedia(t *testing.T) {
 	if weights[(CatalogKey{MediaType: "movie", TMDBID: 10})] != 5 || weights[(CatalogKey{MediaType: "tv", TMDBID: 20})] != 2 {
 		t.Fatalf("unexpected seed weights: %#v", weights)
 	}
-	excluded, err := database.RecommendationExclusions(ctx, user.ID)
-	if err != nil || !excluded[CatalogKey{MediaType: "movie", TMDBID: 10}] || !excluded[CatalogKey{MediaType: "tv", TMDBID: 20}] {
-		t.Fatalf("known media was not excluded: %#v %v", excluded, err)
-	}
 }
 
 func TestRecommendationSeedsTreatCompletedEpisodesAsOneShowSignal(t *testing.T) {
@@ -63,7 +59,10 @@ func TestRecommendationSeedsTreatCompletedEpisodesAsOneShowSignal(t *testing.T) 
 		t.Fatal(err)
 	}
 	for _, episodeID := range []int{101, 102} {
-		if _, err = database.SetEpisodeWatched(ctx, user.ID, Progress{MediaType: "episode", TMDBID: episodeID, ShowTMDBID: 88, SeasonNumber: 1, EpisodeNumber: episodeID - 100, DurationSeconds: 1200}, true); err != nil {
+		if _, err = database.UpdateProgress(ctx, user.ID, "episode", []int{episodeID}, func(p Progress, _ bool) (Progress, bool, error) {
+			p.ShowTMDBID, p.Watched = 88, true
+			return p, true, nil
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}

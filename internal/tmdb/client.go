@@ -25,6 +25,7 @@ type Client struct {
 	Store          *store.Store
 	Log            *slog.Logger
 	refreshing     sync.Map
+	background     sync.WaitGroup
 }
 type Response struct {
 	Status      int
@@ -33,16 +34,50 @@ type Response struct {
 	Stale       bool
 }
 
+// Get returns a document, from the cache unless force is set. An expired one is
+// returned at once, marked as stale, while it is refreshed in the background.
 func (c *Client) Get(ctx context.Context, path string, query url.Values, force bool) (Response, error) {
+	target, err := c.url(path, query)
+	if err != nil {
+		return Response{}, err
+	}
+	key := cacheKey(target)
+	if !force {
+		if cached, err := c.Store.GetCache(ctx, key); err == nil {
+			response := Response{Status: cached.Status, ContentType: cached.ContentType, Body: cached.Body}
+			if !time.Now().Before(cached.ExpiresAt) {
+				response.Stale = true
+				c.background.Go(func() { c.refresh(key, target) })
+			}
+			return response, nil
+		}
+	}
+	return c.fetchAndCache(ctx, key, target)
+}
+
+// GetUncached always asks TMDB and leaves no trace in the cache. It is meant
+// for documents that are stored elsewhere.
+func (c *Client) GetUncached(ctx context.Context, path string, query url.Values) (Response, error) {
+	target, err := c.url(path, query)
+	if err != nil {
+		return Response{}, err
+	}
+	return c.fetch(ctx, target)
+}
+
+// Wait returns when no refresh is running in the background.
+func (c *Client) Wait() { c.background.Wait() }
+
+func (c *Client) url(path string, query url.Values) (string, error) {
 	if c.Token == "" && strings.Contains(c.BaseURL, "themoviedb.org") {
-		return Response{}, errors.New("TMDB is not configured")
+		return "", errors.New("TMDB is not configured")
 	}
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
 	u, err := url.Parse(c.BaseURL + path)
 	if err != nil {
-		return Response{}, err
+		return "", err
 	}
 	q := u.Query()
 	for k, vals := range query {
@@ -54,19 +89,14 @@ func (c *Client) Get(ctx context.Context, path string, query url.Values, force b
 		sort.Strings(q[k])
 	}
 	u.RawQuery = q.Encode()
-	keyBytes := sha256.Sum256([]byte(u.String()))
-	key := hex.EncodeToString(keyBytes[:])
-	if !force {
-		if cached, e := c.Store.GetCache(ctx, key); e == nil {
-			if time.Now().Before(cached.ExpiresAt) {
-				return Response{Status: cached.Status, ContentType: cached.ContentType, Body: cached.Body}, nil
-			}
-			go c.refresh(key, u.String())
-			return Response{Status: cached.Status, ContentType: cached.ContentType, Body: cached.Body, Stale: true}, nil
-		}
-	}
-	return c.fetch(ctx, key, u.String())
+	return u.String(), nil
 }
+
+func cacheKey(target string) string {
+	sum := sha256.Sum256([]byte(target))
+	return hex.EncodeToString(sum[:])
+}
+
 func (c *Client) refresh(key, u string) {
 	if _, loaded := c.refreshing.LoadOrStore(key, true); loaded {
 		return
@@ -74,12 +104,26 @@ func (c *Client) refresh(key, u string) {
 	defer c.refreshing.Delete(key)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	if _, err := c.fetch(ctx, key, u); err != nil {
+	if _, err := c.fetchAndCache(ctx, key, u); err != nil {
 		c.Log.Warn("TMDB stale cache refresh failed", "operation", "tmdb.refresh", "error", err)
 	}
 }
-func (c *Client) fetch(ctx context.Context, key, u string) (Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+func (c *Client) fetchAndCache(ctx context.Context, key, target string) (Response, error) {
+	response, err := c.fetch(ctx, target)
+	if err != nil {
+		return response, err
+	}
+	now := time.Now().UTC()
+	if err := c.Store.PutCache(ctx, key, store.CacheEntry{Status: response.Status, ContentType: response.ContentType, Body: response.Body, FetchedAt: now, ExpiresAt: now.Add(c.TTL)}); err != nil && ctx.Err() == nil {
+		c.Log.Warn("TMDB response could not be cached", "operation", "tmdb.cache", "error", err)
+	}
+	return response, nil
+}
+
+// fetch returns an error together with the response when TMDB answers with
+// anything but success.
+func (c *Client) fetch(ctx context.Context, target string) (Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return Response{}, err
 	}
@@ -96,24 +140,12 @@ func (c *Client) fetch(ctx context.Context, key, u string) (Response, error) {
 	if err != nil {
 		return Response{}, err
 	}
-	ct := res.Header.Get("Content-Type")
-	if ct == "" {
-		ct = "application/json"
+	response := Response{Status: res.StatusCode, ContentType: res.Header.Get("Content-Type"), Body: body}
+	if response.ContentType == "" {
+		response.ContentType = "application/json"
 	}
-	now := time.Now().UTC()
-	entry := store.CacheEntry{Status: res.StatusCode, ContentType: ct, Body: body, FetchedAt: now, ExpiresAt: now.Add(c.TTL)}
-	if res.StatusCode >= 200 && res.StatusCode < 300 {
-		if c.Store.PutCache(ctx, key, entry) == nil {
-			// Continue from the persisted representation so cache misses and cache
-			// hits follow the same response path.
-			if persisted, cacheErr := c.Store.GetCache(ctx, key); cacheErr == nil {
-				body = persisted.Body
-				ct = persisted.ContentType
-			}
-		}
+	if res.StatusCode/100 != 2 {
+		return response, fmt.Errorf("TMDB returned status %d", res.StatusCode)
 	}
-	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return Response{Status: res.StatusCode, ContentType: ct, Body: body}, fmt.Errorf("TMDB returned status %d", res.StatusCode)
-	}
-	return Response{Status: res.StatusCode, ContentType: ct, Body: body}, nil
+	return response, nil
 }

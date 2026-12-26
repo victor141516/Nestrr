@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -21,14 +22,10 @@ func newImageTestServer(t *testing.T, upstream http.Handler) (*Server, *httptest
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	return &Server{
-		Config: config.Config{
-			ImageCacheDir:    t.TempDir(),
-			TMDBImageBaseURL: remote.URL + "/t/p/original",
-		},
-		Store: db,
-		HTTP:  remote.Client(),
-	}, remote
+	return newTestServer(Options{
+		Config: config.Config{ImageCacheDir: t.TempDir(), TMDBImageBaseURL: remote.URL + "/t/p/original"},
+		Store:  db, HTTP: remote.Client(),
+	}), remote
 }
 
 func TestImageProxyCachesExactImmutableVariant(t *testing.T) {
@@ -107,6 +104,14 @@ func TestImageProxyHonorsETagAndRejectsUnknownSize(t *testing.T) {
 	s.imageProxy(invalid, invalidRequest)
 	if invalid.Code != http.StatusBadRequest {
 		t.Fatalf("invalid size status = %d; want 400", invalid.Code)
+	}
+	// Anybody can ask, so only the paths of images reach TMDB or the disk.
+	for _, path := range []string{"", "poster.jpg", "/a/b.jpg", "/../x.jpg", "/poster.jpg?x=1", "/poster", "/poster.php"} {
+		response := httptest.NewRecorder()
+		s.imageProxy(response, httptest.NewRequest(http.MethodGet, "/api/v1/images/cache?path="+url.QueryEscape(path), nil))
+		if response.Code != http.StatusBadRequest {
+			t.Errorf("path %q returned %d", path, response.Code)
+		}
 	}
 	if requests != 1 {
 		t.Fatalf("upstream requests = %d; want 1", requests)

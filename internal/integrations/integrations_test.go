@@ -35,7 +35,7 @@ func TestSubmitLogsInAndPreservesCategory(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	m := New("", "", server.URL, "admin", "secret", "Shows", "Movies", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	m := New("", "", server.URL, "admin", "secret", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	hash, err := m.Submit(context.Background(), SubmitRequest{URL: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567", Category: "Movies"})
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +78,7 @@ func TestSubmitAcceptsQBittorrent52Responses(t *testing.T) {
 	}))
 	defer server.Close()
 
-	m := New(server.URL, "key", server.URL, "admin", "secret", "Shows", "Movies", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	m := New(server.URL, "key", server.URL, "admin", "secret", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	hash, err := m.Submit(context.Background(), SubmitRequest{URL: server.URL + "/download/test.torrent", Category: "Movies"})
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestSubmitRejectsApplicationFailure(t *testing.T) {
 	}))
 	defer server.Close()
 
-	m := New("", "", server.URL, "admin", "secret", "Shows", "Movies", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	m := New("", "", server.URL, "admin", "secret", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if _, err := m.Submit(context.Background(), SubmitRequest{URL: "magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Category: "Movies"}); err == nil {
 		t.Fatal("qBittorrent application failure was accepted")
 	}
@@ -128,7 +128,7 @@ func TestSubmitRejectsPendingRemoteTorrent(t *testing.T) {
 	}))
 	defer server.Close()
 
-	m := New(server.URL, "key", server.URL, "admin", "secret", "Shows", "Movies", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	m := New(server.URL, "key", server.URL, "admin", "secret", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if _, err := m.Submit(context.Background(), SubmitRequest{URL: server.URL + "/download/remote.torrent", Category: "Movies"}); err == nil {
 		t.Fatal("pending remote torrent was accepted as a successful add")
 	}
@@ -139,7 +139,7 @@ func TestSubmitReportsJackettDownloadFailure(t *testing.T) {
 		http.Error(w, "upstream unavailable", http.StatusBadGateway)
 	}))
 	defer server.Close()
-	m := New(server.URL, "key", server.URL, "admin", "secret", "Shows", "Movies", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	m := New(server.URL, "key", server.URL, "admin", "secret", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	_, err := m.Submit(context.Background(), SubmitRequest{URL: server.URL + "/download/broken.torrent", Category: "Shows"})
 	if !errors.Is(err, ErrTorrentDownload) {
 		t.Fatalf("expected ErrTorrentDownload, got %v", err)
@@ -164,40 +164,13 @@ func TestTorrentReturnsExactQBittorrentStatus(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	m := New("", "", server.URL, "admin", "secret", "Shows", "Movies", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	m := New("", "", server.URL, "admin", "secret", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	status, found, err := m.Torrent(context.Background(), hash)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !found || status.State != "stalledDL" || status.Progress != 0.42 || status.Name != "Movie.Release.mkv" {
 		t.Fatalf("unexpected torrent status: %#v found=%v", status, found)
-	}
-}
-
-func TestForceStartUsesQBittorrentForceStartAction(t *testing.T) {
-	const hash = "0123456789abcdef0123456789abcdef01234567"
-	var received url.Values
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v2/auth/login":
-			w.WriteHeader(http.StatusNoContent)
-		case "/api/v2/torrents/setForceStart":
-			if err := r.ParseForm(); err != nil {
-				t.Fatal(err)
-			}
-			received = r.Form
-			w.WriteHeader(http.StatusOK)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-	m := New("", "", server.URL, "admin", "secret", "Shows", "Movies", slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if err := m.ForceStart(context.Background(), hash); err != nil {
-		t.Fatal(err)
-	}
-	if received.Get("hashes") != hash || received.Get("value") != "true" {
-		t.Fatalf("unexpected force start form: %#v", received)
 	}
 }
 
@@ -222,7 +195,7 @@ func TestForceStartManyUsesOneQBittorrentActionForEveryHash(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	m := New("", "", server.URL, "admin", "secret", "Shows", "Movies", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	m := New("", "", server.URL, "admin", "secret", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err := m.ForceStartMany(context.Background(), hashes); err != nil {
 		t.Fatal(err)
 	}
@@ -241,5 +214,76 @@ func TestTorrentInfoHashUsesRawInfoDictionary(t *testing.T) {
 	want := hex.EncodeToString(wantBytes[:])
 	if got != want {
 		t.Fatalf("unexpected info hash: got %s want %s", got, want)
+	}
+}
+
+func TestMagnetInfoHash(t *testing.T) {
+	const hash = "0123456789abcdef0123456789abcdef01234567"
+	for link, want := range map[string]string{
+		"magnet:?xt=urn:btih:" + hash:                          hash,
+		"magnet:?dn=x&xt=URN:BTIH:" + strings.ToUpper(hash):    hash,
+		"magnet:?xt=urn:btih:AERUKZ4JVPG66AJDIVTYTK6N54ASGRLH": hash,
+		"http://internal/x?xt=urn:btih:" + hash:                "",
+		"magnet:?dn=only-a-name":                               "",
+	} {
+		if got, ok := magnetInfoHash(link); got != want || ok != (want != "") {
+			t.Errorf("magnetInfoHash(%q) = %q, %v", link, got, ok)
+		}
+	}
+}
+
+func TestSubmitNeverHandsOverOtherAddresses(t *testing.T) {
+	asked := false
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked = true }))
+	defer server.Close()
+	m := New("http://jackett.test", "key", server.URL, "", "", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	_, err := m.Submit(context.Background(), SubmitRequest{URL: "http://internal/x?xt=urn:btih:0123456789abcdef0123456789abcdef01234567", Category: "Movies"})
+	if !errors.Is(err, ErrTorrentDownload) || asked {
+		t.Fatalf("err=%v, qBittorrent asked=%v", err, asked)
+	}
+}
+
+func TestSessionIsReusedAndRenewed(t *testing.T) {
+	logins, valid := 0, ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v2/auth/login" {
+			logins++
+			valid = strings.Repeat("s", logins)
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: valid, Path: "/"})
+			return
+		}
+		if cookie, err := r.Cookie("SID"); err != nil || cookie.Value != valid {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_, _ = w.Write([]byte("[]"))
+	}))
+	defer server.Close()
+	m := New("", "", server.URL, "admin", "secret", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ask := func() {
+		t.Helper()
+		if _, _, err := m.Torrent(context.Background(), "0123456789abcdef0123456789abcdef01234567"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask()
+	ask()
+	if logins != 1 {
+		t.Fatalf("logged in %d times", logins)
+	}
+	valid = "expired"
+	ask()
+	if logins != 2 {
+		t.Fatalf("the session was not renewed: %d logins", logins)
+	}
+}
+
+func TestFailuresDoNotRevealTheAPIKey(t *testing.T) {
+	var logged strings.Builder
+	m := New("http://127.0.0.1:1", "very-secret", "", "", "", slog.New(slog.NewTextHandler(&logged, nil)))
+	_, err := m.Search(context.Background(), "x")
+	m.check(context.Background())
+	if err == nil || strings.Contains(err.Error()+logged.String(), "very-secret") {
+		t.Fatalf("API key in %v / %s", err, logged.String())
 	}
 }

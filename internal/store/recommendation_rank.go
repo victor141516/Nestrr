@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"fmt"
-	"strings"
 )
 
 type FeatureKey struct {
@@ -36,7 +35,7 @@ func (s *Store) CatalogFeaturesForKeys(ctx context.Context, keys []CatalogKey) (
 		if len(ids) == 0 {
 			continue
 		}
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+		listed := placeholders(len(ids))
 		args := make([]any, 0, len(ids)+1)
 		args = append(args, mediaType)
 		for _, id := range ids {
@@ -45,11 +44,11 @@ func (s *Store) CatalogFeaturesForKeys(ctx context.Context, keys []CatalogKey) (
 		queries := []struct {
 			family, query string
 		}{
-			{"genre", "SELECT media_tmdb_id,genre_tmdb_id FROM media_genres WHERE media_type=? AND media_tmdb_id IN (" + placeholders + ")"},
-			{"keyword", "SELECT media_tmdb_id,keyword_tmdb_id FROM media_keywords WHERE media_type=? AND media_tmdb_id IN (" + placeholders + ")"},
-			{"company", "SELECT media_tmdb_id,company_tmdb_id FROM media_companies WHERE media_type=? AND media_tmdb_id IN (" + placeholders + ")"},
-			{"cast", "SELECT media_tmdb_id,person_tmdb_id FROM media_credits WHERE media_type=? AND media_tmdb_id IN (" + placeholders + ") AND credit_kind='cast' AND billing_order<20 GROUP BY media_tmdb_id,person_tmdb_id"},
-			{"director", "SELECT media_tmdb_id,person_tmdb_id FROM media_credits WHERE media_type=? AND media_tmdb_id IN (" + placeholders + ") AND credit_kind='crew' AND job IN ('Director','Creator') GROUP BY media_tmdb_id,person_tmdb_id"},
+			{"genre", "SELECT media_tmdb_id,genre_tmdb_id FROM media_genres WHERE media_type=? AND media_tmdb_id IN (" + listed + ")"},
+			{"keyword", "SELECT media_tmdb_id,keyword_tmdb_id FROM media_keywords WHERE media_type=? AND media_tmdb_id IN (" + listed + ")"},
+			{"company", "SELECT media_tmdb_id,company_tmdb_id FROM media_companies WHERE media_type=? AND media_tmdb_id IN (" + listed + ")"},
+			{"cast", "SELECT media_tmdb_id,person_tmdb_id FROM media_credits WHERE media_type=? AND media_tmdb_id IN (" + listed + ") AND credit_kind='cast' AND billing_order<20 GROUP BY media_tmdb_id,person_tmdb_id"},
+			{"director", "SELECT media_tmdb_id,person_tmdb_id FROM media_credits WHERE media_type=? AND media_tmdb_id IN (" + listed + ") AND credit_kind='crew' AND job IN ('Director','Creator') GROUP BY media_tmdb_id,person_tmdb_id"},
 		}
 		for _, definition := range queries {
 			rows, err := s.DB.QueryContext(ctx, definition.query, args...)
@@ -108,13 +107,13 @@ func (s *Store) FeatureDocumentFrequencies(ctx context.Context, mediaType string
 		if len(ids) == 0 {
 			continue
 		}
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+		listed := placeholders(len(ids))
 		args := make([]any, 0, len(ids)+1)
 		args = append(args, mediaType)
 		for _, id := range ids {
 			args = append(args, id)
 		}
-		rows, err := s.DB.QueryContext(ctx, fmt.Sprintf(queries[family], placeholders), args...)
+		rows, err := s.DB.QueryContext(ctx, fmt.Sprintf(queries[family], listed), args...)
 		if err != nil {
 			return nil, 0, err
 		}

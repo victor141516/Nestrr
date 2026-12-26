@@ -55,10 +55,9 @@ Nestrr variables:
 | `NESTRR_QBITTORRENT_SHOW_CATEGORY` | `Shows` | default show category |
 | `NESTRR_QBITTORRENT_MOVIE_CATEGORY` | `Movies` | default movie category |
 | `NESTRR_JWT_SECRET` | none | required signing secret |
-| `NESTRR_ACCESS_TOKEN_TTL` | `15m` | short-lived bearer token |
+| `NESTRR_ACCESS_TOKEN_TTL` | `2h` | short-lived bearer token |
 | `NESTRR_REFRESH_TOKEN_TTL` | `720h` | rotating refresh session |
 | `NESTRR_PUBLIC_ORIGIN` | `http://localhost:8080` | exact catalog origin |
-| `NESTRR_TRUSTED_PROXY` | `false` | trust proxy-forwarded client IP |
 | `NESTRR_LOG_LEVEL` | `INFO` | structured log threshold |
 
 Plarr variables:

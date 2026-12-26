@@ -1,13 +1,14 @@
 package recommendations
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"math"
 	"sort"
-	"strings"
 	"time"
 
+	"github.com/victor141516/Nestrr/internal/catalog"
 	"github.com/victor141516/Nestrr/internal/store"
 )
 
@@ -126,7 +127,7 @@ func (s *Service) Recommend(ctx context.Context, userID int64, language, mediaTy
 		localizedMedia := candidate.media
 		if shared, sharedErr := s.Store.GetMetadata(ctx, candidate.media.MediaType, candidate.media.TMDBID, language); sharedErr == nil {
 			localizedMedia.Payload = shared
-		} else if primaryLanguage(language) != "en" {
+		} else if catalog.PrimaryLanguage(language) != "en" {
 			if complete, completeErr := s.Store.CatalogMediaByKey(ctx, candidate.media.CatalogKey); completeErr == nil {
 				localizedMedia.Payload = complete.Payload
 			}
@@ -208,29 +209,6 @@ func addWeighted(target map[int]float64, values []int, weight float64) {
 	}
 }
 
-func addDocumentFrequency(target map[int]float64, values []int) {
-	seen := map[int]bool{}
-	for _, value := range values {
-		if value > 0 && !seen[value] {
-			target[value]++
-			seen[value] = true
-		}
-	}
-}
-
-func featureScore(preferences, frequency map[int]float64, values []int, documents int, familyWeight float64) float64 {
-	score := 0.0
-	for _, value := range values {
-		preference := preferences[value]
-		if preference <= 0 {
-			continue
-		}
-		idf := math.Log(1 + (float64(documents)+1)/(frequency[value]+1))
-		score += preference * idf * familyWeight
-	}
-	return score
-}
-
 func diversify(candidates []rankedMedia, limit int) []rankedMedia {
 	selected := make([]rankedMedia, 0, min(limit, len(candidates)))
 	remaining := append([]rankedMedia(nil), candidates...)
@@ -292,64 +270,25 @@ func featureOverlap(leftIDs, rightIDs map[uint64]struct{}) float64 {
 	return float64(intersection) / float64(union)
 }
 
-func localizedText(media store.CatalogMedia, language string) (string, string) {
-	title, overview := media.Title, media.Overview
-	primary := primaryLanguage(language)
-	if primary == "" || primary == "en" {
+// localizedText returns the title and the overview in a language, from either a
+// document in that language or a complete one with translations.
+func localizedText(media store.CatalogMedia, language string) (title, overview string) {
+	title, overview = media.Title, media.Overview
+	if catalog.PrimaryLanguage(language) == "en" {
 		return title, overview
 	}
-	var payload struct {
-		Title        string `json:"title"`
-		Name         string `json:"name"`
-		Overview     string `json:"overview"`
-		Translations struct {
-			Results []struct {
-				Language string `json:"iso_639_1"`
-				Data     struct {
-					Title    string `json:"title"`
-					Name     string `json:"name"`
-					Overview string `json:"overview"`
-				} `json:"data"`
-			} `json:"translations"`
-		} `json:"translations"`
+	var document struct {
+		catalog.Document
+		Translations catalog.Translations `json:"translations"`
 	}
-	if json.Unmarshal(media.Payload, &payload) != nil {
+	if json.Unmarshal(media.Payload, &document) != nil {
 		return title, overview
 	}
-	for _, translation := range payload.Translations.Results {
-		if strings.ToLower(translation.Language) != primary {
-			continue
-		}
-		translatedTitle := translation.Data.Title
-		if translatedTitle == "" {
-			translatedTitle = translation.Data.Name
-		}
-		if translatedTitle != "" {
-			title = translatedTitle
-		}
-		if translation.Data.Overview != "" {
-			overview = translation.Data.Overview
-		}
-		return title, overview
+	if translation, ok := document.Translations.For(language); ok {
+		return cmp.Or(translation.Title(), title), cmp.Or(translation.Data.Overview, overview)
 	}
-	if translatedTitle := firstNonEmpty(payload.Title, payload.Name); translatedTitle != "" {
-		title = translatedTitle
-		if payload.Overview != "" {
-			overview = payload.Overview
-		}
+	if translated := cmp.Or(document.Title, document.Name); translated != "" {
+		return translated, cmp.Or(document.Overview, overview)
 	}
 	return title, overview
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if value != "" {
-			return value
-		}
-	}
-	return ""
-}
-
-func primaryLanguage(language string) string {
-	return strings.ToLower(strings.Split(strings.ReplaceAll(language, "_", "-"), "-")[0])
 }

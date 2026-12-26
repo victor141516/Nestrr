@@ -10,7 +10,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 
@@ -22,11 +21,6 @@ const (
 	refreshInterval   = 7 * 24 * time.Hour
 	maxExportBytes    = 16 << 20
 )
-
-type Entry struct {
-	ID   int    `json:"id"`
-	Name string `json:"name"`
-}
 
 // Catalog imports TMDB's weekly export directly into SQLite. The export is
 // transient input only; the database is the sole persistent keyword source.
@@ -48,78 +42,41 @@ func New(database *store.Store, client *http.Client, log *slog.Logger) *Catalog 
 	return &Catalog{store: database, exportBase: defaultExportBase, http: client, log: log, now: time.Now}
 }
 
-func (c *Catalog) Start(ctx context.Context) {
-	if c.store == nil {
-		return
-	}
-	if ready, updatedAt := c.state(ctx); !ready || c.now().Sub(updatedAt) >= refreshInterval {
-		if err := c.refresh(ctx); err != nil {
-			c.log.Warn("TMDB keyword export refresh failed", "operation", "keywords.refresh", "error", err)
-		}
-	}
-	go func() {
-		ticker := time.NewTicker(24 * time.Hour)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if ready, updatedAt := c.state(ctx); !ready || c.now().Sub(updatedAt) >= refreshInterval {
-					if err := c.refresh(ctx); err != nil {
-						c.log.Warn("TMDB keyword export refresh failed", "operation", "keywords.refresh", "error", err)
-					}
-				}
+// Run keeps the catalogue up to date until the context ends.
+func (c *Catalog) Run(ctx context.Context) {
+	ticker := time.NewTicker(24 * time.Hour)
+	defer ticker.Stop()
+	for {
+		if updatedAt, err := c.UpdatedAt(ctx); err == nil && c.now().Sub(updatedAt) >= refreshInterval {
+			err = c.refresh(ctx)
+			if err != nil && ctx.Err() == nil {
+				c.log.Warn("TMDB keyword export refresh failed", "operation", "keywords.refresh", "error", err)
 			}
 		}
-	}()
-}
-
-func (c *Catalog) state(ctx context.Context) (bool, time.Time) {
-	count, updatedAt, err := c.store.KeywordCatalogState(ctx)
-	return err == nil && count > 0, updatedAt
-}
-
-func (c *Catalog) Ready(ctx context.Context) bool {
-	ready, _ := c.state(ctx)
-	return ready
-}
-
-func (c *Catalog) UpdatedAt(ctx context.Context) time.Time {
-	_, updatedAt := c.state(ctx)
-	return updatedAt
-}
-
-func (c *Catalog) Prefix(ctx context.Context, query string, limit int) ([]Entry, error) {
-	return c.search(ctx, query, "prefix", limit)
-}
-
-func (c *Catalog) Contains(ctx context.Context, query string, limit int) ([]Entry, error) {
-	return c.search(ctx, query, "contains", limit)
-}
-
-func (c *Catalog) search(ctx context.Context, query, phase string, limit int) ([]Entry, error) {
-	values, err := c.store.SearchKeywords(ctx, query, phase, limit)
-	if err != nil {
-		return nil, err
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
-	results := make([]Entry, len(values))
-	for index, value := range values {
-		results[index] = Entry{ID: value.ID, Name: value.Name}
-	}
-	return results, nil
 }
 
-func (c *Catalog) ByIDs(ctx context.Context, ids []int) ([]Entry, error) {
-	values, err := c.store.KeywordsByIDs(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-	results := make([]Entry, len(values))
-	for index, value := range values {
-		results[index] = Entry{ID: value.ID, Name: value.Name}
-	}
-	return results, nil
+// UpdatedAt returns when the catalogue was imported, or the zero time while
+// there is none.
+func (c *Catalog) UpdatedAt(ctx context.Context) (time.Time, error) {
+	return c.store.KeywordCatalogUpdatedAt(ctx)
+}
+
+func (c *Catalog) Prefix(ctx context.Context, query string, limit int) ([]store.Keyword, error) {
+	return c.store.KeywordsWithPrefix(ctx, query, limit)
+}
+
+func (c *Catalog) Contains(ctx context.Context, query string, limit int) ([]store.Keyword, error) {
+	return c.store.KeywordsContaining(ctx, query, limit)
+}
+
+func (c *Catalog) ByIDs(ctx context.Context, ids []int) ([]store.Keyword, error) {
+	return c.store.KeywordsByIDs(ctx, ids)
 }
 
 func (c *Catalog) refresh(ctx context.Context) error {
@@ -131,12 +88,7 @@ func (c *Catalog) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	values := make([]store.Keyword, len(entries))
-	for index, entry := range entries {
-		values[index] = store.Keyword{ID: entry.ID, Name: entry.Name}
-	}
-	now := c.now()
-	if err := c.store.ReplaceKeywordCatalog(ctx, values, now); err != nil {
+	if err := c.store.PutKeywordCatalog(ctx, entries, c.now()); err != nil {
 		return err
 	}
 	c.log.Info("TMDB keyword export imported", "operation", "keywords.refresh", "entries", len(entries))
@@ -183,17 +135,17 @@ func (c *Catalog) downloadLatest(ctx context.Context) ([]byte, error) {
 	return nil, lastError
 }
 
-func decodeExport(data []byte) ([]Entry, error) {
+func decodeExport(data []byte) ([]store.Keyword, error) {
 	reader, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("open keyword export: %w", err)
 	}
 	defer reader.Close()
 	decoder := json.NewDecoder(reader)
-	entries := make([]Entry, 0, 100_000)
+	entries := make([]store.Keyword, 0, 100_000)
 	seen := make(map[int]struct{}, 100_000)
 	for {
-		var entry Entry
+		var entry store.Keyword
 		if err := decoder.Decode(&entry); errors.Is(err, io.EOF) {
 			break
 		} else if err != nil {
@@ -212,12 +164,5 @@ func decodeExport(data []byte) ([]Entry, error) {
 	if len(entries) < 1_000 {
 		return nil, fmt.Errorf("keyword export contains only %d valid entries", len(entries))
 	}
-	sort.Slice(entries, func(left, right int) bool {
-		leftName, rightName := strings.ToLower(entries[left].Name), strings.ToLower(entries[right].Name)
-		if leftName == rightName {
-			return entries[left].ID < entries[right].ID
-		}
-		return leftName < rightName
-	})
 	return entries, nil
 }

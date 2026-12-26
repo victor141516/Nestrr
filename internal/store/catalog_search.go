@@ -5,18 +5,23 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
 
-type catalogTitleAlias struct {
-	Language string
-	Title    string
-}
+// lastRune follows every other character, so [prefix, prefix+lastRune) is
+// everything that begins with prefix.
+const lastRune = "\U0010ffff"
 
 type LocalCatalogDocument struct {
 	CatalogKey
 	Payload []byte
+}
+
+type catalogTitleAlias struct {
+	Language string
+	Title    string
 }
 
 type mediaTitleDocument struct {
@@ -69,123 +74,73 @@ func mediaTitleAliases(mediaType, language string, payload []byte, title, origin
 	return aliases
 }
 
+// replaceCatalogTitleAliases indexes the titles under which a document can be
+// found. Deleting from the text index reads all of it, so nothing is touched
+// when the titles are the same as before, which is almost always.
 func replaceCatalogTitleAliases(ctx context.Context, tx *sql.Tx, mediaType string, tmdbID int, source, language string, aliases []catalogTitleAlias) error {
 	language = NormalizeLanguage(language)
-	deleteQuery := `DELETE FROM catalog_media_titles WHERE media_type=? AND media_tmdb_id=? AND source=?`
-	deleteArgs := []any{mediaType, tmdbID, source}
+	scope, args := "media_type=? AND media_tmdb_id=? AND source=?", []any{mediaType, tmdbID, source}
 	if source == "metadata" {
-		deleteQuery += " AND language=?"
-		deleteArgs = append(deleteArgs, language)
+		scope, args = scope+" AND language=?", append(args, language)
 	}
-	if _, err := tx.ExecContext(ctx, deleteQuery, deleteArgs...); err != nil {
-		return err
-	}
-	ftsDeleteQuery := `DELETE FROM catalog_media_titles_fts WHERE media_type=? AND media_tmdb_id=? AND source=?`
-	ftsDeleteArgs := []any{mediaType, tmdbID, source}
-	if source == "metadata" {
-		ftsDeleteQuery += " AND language=?"
-		ftsDeleteArgs = append(ftsDeleteArgs, language)
-	}
-	if _, err := tx.ExecContext(ctx, ftsDeleteQuery, ftsDeleteArgs...); err != nil {
-		return err
-	}
-	seen := map[string]bool{}
+	wanted := []catalogTitleAlias{}
+	seen := map[catalogTitleAlias]bool{}
 	for _, alias := range aliases {
-		title := strings.TrimSpace(alias.Title)
-		normalized := NormalizePersonQuery(title)
-		if normalized == "" {
-			continue
-		}
 		aliasLanguage := NormalizeLanguage(alias.Language)
 		if source == "metadata" && strings.TrimSpace(alias.Language) == "" {
 			aliasLanguage = language
 		}
-		key := aliasLanguage + "\x00" + normalized
-		if seen[key] {
+		key := catalogTitleAlias{Language: aliasLanguage, Title: NormalizeName(alias.Title)}
+		if key.Title == "" || seen[key] {
 			continue
 		}
 		seen[key] = true
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO catalog_media_titles(media_type,media_tmdb_id,source,language,title,normalized_title) VALUES(?,?,?,?,?,?)`, mediaType, tmdbID, source, aliasLanguage, title, normalized); err != nil {
+		wanted = append(wanted, catalogTitleAlias{Language: aliasLanguage, Title: strings.TrimSpace(alias.Title)})
+	}
+	indexed, err := catalogTitleAliases(ctx, tx, scope, args)
+	if err != nil {
+		return err
+	}
+	if len(indexed) == len(wanted) && !slices.ContainsFunc(wanted, func(alias catalogTitleAlias) bool { return !indexed[alias] }) {
+		return nil
+	}
+	if len(indexed) > 0 {
+		for _, table := range []string{"catalog_media_titles", "catalog_media_titles_fts"} {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE "+scope, args...); err != nil {
+				return err
+			}
+		}
+	}
+	for _, alias := range wanted {
+		result, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO catalog_media_titles(media_type,media_tmdb_id,source,language,title,normalized_title) VALUES(?,?,?,?,?,?)`, mediaType, tmdbID, source, alias.Language, alias.Title, NormalizeName(alias.Title))
+		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO catalog_media_titles_fts(normalized_title,media_type,media_tmdb_id,source,language,title) VALUES(?,?,?,?,?,?)`, normalized, mediaType, tmdbID, source, aliasLanguage, title); err != nil {
+		if inserted, _ := result.RowsAffected(); inserted == 0 {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO catalog_media_titles_fts(normalized_title,media_type,media_tmdb_id,source,language,title) VALUES(?,?,?,?,?,?)`, NormalizeName(alias.Title), mediaType, tmdbID, source, alias.Language, alias.Title); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *Store) migrateCatalogMediaTitles() error {
-	const migrationKey = "catalog_media_titles_v1"
-	var completed string
-	if err := s.DB.QueryRow("SELECT value FROM app_state WHERE key=?", migrationKey).Scan(&completed); err == nil && completed == "complete" {
-		return nil
-	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	type sourceDocument struct {
-		mediaType, source, language, title, originalTitle string
-		tmdbID                                            int
-		payload                                           []byte
-	}
-	documents := []sourceDocument{}
-	rows, err := s.DB.Query(`SELECT media_type,tmdb_id,'catalog','',payload,title,original_title FROM catalog_media
-		UNION ALL SELECT media_type,tmdb_id,'metadata',language,payload,'','' FROM metadata WHERE media_type IN ('movie','tv')`)
+func catalogTitleAliases(ctx context.Context, tx *sql.Tx, scope string, args []any) (map[catalogTitleAlias]bool, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT language,title FROM catalog_media_titles WHERE "+scope, args...)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	defer rows.Close()
+	aliases := map[catalogTitleAlias]bool{}
 	for rows.Next() {
-		var document sourceDocument
-		if err = rows.Scan(&document.mediaType, &document.tmdbID, &document.source, &document.language, &document.payload, &document.title, &document.originalTitle); err != nil {
-			rows.Close()
-			return err
+		var alias catalogTitleAlias
+		if err := rows.Scan(&alias.Language, &alias.Title); err != nil {
+			return nil, err
 		}
-		documents = append(documents, document)
+		aliases[alias] = true
 	}
-	if err = rows.Close(); err != nil {
-		return err
-	}
-	tx, err := s.DB.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for _, document := range documents {
-		aliases := mediaTitleAliases(document.mediaType, document.language, document.payload, document.title, document.originalTitle)
-		if err = replaceCatalogTitleAliases(context.Background(), tx, document.mediaType, document.tmdbID, document.source, NormalizeLanguage(document.language), aliases); err != nil {
-			return err
-		}
-	}
-	if _, err = tx.Exec(`INSERT INTO app_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, migrationKey, "complete"); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func (s *Store) migrateCatalogMediaTitleFTS() error {
-	const migrationKey = "catalog_media_titles_fts_v1"
-	var completed string
-	if err := s.DB.QueryRow("SELECT value FROM app_state WHERE key=?", migrationKey).Scan(&completed); err == nil && completed == "complete" {
-		return nil
-	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	tx, err := s.DB.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err = tx.Exec(`DELETE FROM catalog_media_titles_fts`); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(`INSERT INTO catalog_media_titles_fts(normalized_title,media_type,media_tmdb_id,source,language,title)
-		SELECT normalized_title,media_type,media_tmdb_id,source,language,title FROM catalog_media_titles`); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(`INSERT INTO app_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, migrationKey, "complete"); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return aliases, rows.Err()
 }
 
 func catalogFTSQuery(normalized string) string {
@@ -193,7 +148,7 @@ func catalogFTSQuery(normalized string) string {
 }
 
 func (s *Store) SearchLocalCatalog(ctx context.Context, mediaType, query, language string, limit int) ([]LocalCatalogDocument, int, error) {
-	normalized := NormalizePersonQuery(query)
+	normalized := NormalizeName(query)
 	if normalized == "" || (mediaType != "movie" && mediaType != "tv") {
 		return []LocalCatalogDocument{}, 0, nil
 	}
@@ -229,7 +184,7 @@ func (s *Store) SearchLocalCatalog(ctx context.Context, mediaType, query, langua
 	// Prefix matches can use the ordinary B-tree and are both the most relevant
 	// and the cheapest live result. Only consult the trigram index when they do
 	// not fill the response.
-	ids, err := queryIDs("catalog_media_titles", "normalized_title>=? AND normalized_title<?", []any{normalized, normalized + "\U0010ffff"}, limit)
+	ids, err := queryIDs("catalog_media_titles", "normalized_title>=? AND normalized_title<?", []any{normalized, normalized + lastRune}, limit)
 	if err != nil {
 		return nil, 0, err
 	}

@@ -2,7 +2,6 @@ package tmdb
 
 import (
 	"context"
-	"github.com/victor141516/Nestrr/internal/store"
 	"io"
 	"log/slog"
 	"net/http"
@@ -12,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/victor141516/Nestrr/internal/store"
 )
 
 func TestNormalizedRequestCache(t *testing.T) {

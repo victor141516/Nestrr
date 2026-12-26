@@ -17,7 +17,7 @@ import (
 	"github.com/victor141516/Nestrr/internal/store"
 )
 
-func export(t *testing.T, entries []Entry) []byte {
+func export(t *testing.T, entries []store.Keyword) []byte {
 	t.Helper()
 	var buffer bytes.Buffer
 	writer := gzip.NewWriter(&buffer)
@@ -33,15 +33,15 @@ func export(t *testing.T, entries []Entry) []byte {
 	return buffer.Bytes()
 }
 
-func fixtureEntries() []Entry {
-	entries := []Entry{
+func fixtureEntries() []store.Keyword {
+	entries := []store.Keyword{
 		{ID: 9715, Name: "superhero"},
 		{ID: 155030, Name: "superhero team"},
 		{ID: 180734, Name: "masked superhero"},
 		{ID: 123, Name: "hero's journey"},
 	}
 	for index := 0; index < 1_001; index++ {
-		entries = append(entries, Entry{ID: 500_000 + index, Name: "fixture keyword " + strconv.Itoa(index)})
+		entries = append(entries, store.Keyword{ID: 500_000 + index, Name: "fixture keyword " + strconv.Itoa(index)})
 	}
 	return entries
 }
@@ -56,11 +56,7 @@ func TestSearchesPrefixBeforeInternalMatchesAndResolvesIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer database.Close()
-	values := make([]store.Keyword, len(entries))
-	for index, entry := range entries {
-		values[index] = store.Keyword{ID: entry.ID, Name: entry.Name}
-	}
-	if err := database.ReplaceKeywordCatalog(context.Background(), values, time.Now()); err != nil {
+	if err := database.PutKeywordCatalog(context.Background(), entries, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	catalog := New(database, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -116,10 +112,10 @@ func TestRefreshUsesLatestAvailableExportAndPersistsIt(t *testing.T) {
 	if err := catalog.refresh(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if requests != 2 || !catalog.Ready(context.Background()) {
-		t.Fatalf("refresh requests=%d ready=%v", requests, catalog.Ready(context.Background()))
+	if updatedAt, err := catalog.UpdatedAt(context.Background()); requests != 2 || err != nil || !updatedAt.Equal(now) {
+		t.Fatalf("refresh requests=%d updated=%v err=%v", requests, updatedAt, err)
 	}
-	stored, err := database.SearchKeywords(context.Background(), "super", "prefix", 10)
+	stored, err := database.KeywordsWithPrefix(context.Background(), "super", 10)
 	if err != nil || len(stored) != 2 {
 		t.Fatalf("database export mismatch: %#v %v", stored, err)
 	}

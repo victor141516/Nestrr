@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -39,7 +38,6 @@ type Config struct {
 	AccessTTL                time.Duration
 	RefreshTTL               time.Duration
 	PublicOrigin             string
-	TrustedProxy             bool
 	LogLevel                 slog.Level
 	FrontendDir              string
 	SecureCookies            bool
@@ -75,7 +73,6 @@ func Load() (Config, error) {
 		AccessTTL:                duration("NESTRR_ACCESS_TOKEN_TTL", 2*time.Hour),
 		RefreshTTL:               duration("NESTRR_REFRESH_TOKEN_TTL", 30*24*time.Hour),
 		PublicOrigin:             strings.TrimRight(env("NESTRR_PUBLIC_ORIGIN", "http://localhost:8080"), "/"),
-		TrustedProxy:             boolean("NESTRR_TRUSTED_PROXY", false),
 		LogLevel:                 level("NESTRR_LOG_LEVEL", slog.LevelInfo),
 		FrontendDir:              env("NESTRR_FRONTEND_DIR", filepath.Join(cwd, "web", "dist")),
 	}
@@ -130,15 +127,4 @@ func duration(name string, fallback time.Duration) time.Duration {
 		return fallback
 	}
 	return d
-}
-func boolean(name string, fallback bool) bool {
-	v := strings.TrimSpace(os.Getenv(name))
-	if v == "" {
-		return fallback
-	}
-	b, err := strconv.ParseBool(v)
-	if err != nil {
-		return fallback
-	}
-	return b
 }

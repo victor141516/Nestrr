@@ -11,13 +11,6 @@ import (
 	"github.com/victor141516/Nestrr/internal/store"
 )
 
-func TestParseMovieCompanies(t *testing.T) {
-	companies, err := parseMovieCompanies([]byte(`{"production_companies":[{"id":1,"name":"Appian Way","logo_path":"/logo.png","origin_country":"US"}]}`))
-	if err != nil || len(companies) != 1 || companies[0].Name != "Appian Way" || companies[0].OriginCountry != "US" {
-		t.Fatalf("unexpected companies: %#v %v", companies, err)
-	}
-}
-
 func TestCompanySearchCachesTMDBResults(t *testing.T) {
 	var calls atomic.Int32
 	service, _, user := peopleTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -29,7 +22,7 @@ func TestCompanySearchCachesTMDBResults(t *testing.T) {
 	}))
 	for range 2 {
 		response := httptest.NewRecorder()
-		service.companySearch(response, requestWithUser(http.MethodGet, "/api/v1/companies/search?q=appian&phase=remote", user.ID))
+		service.companySearch(response, as(user, httptest.NewRequest(http.MethodGet, "/api/v1/companies/search?q=appian&phase=remote", nil)))
 		if response.Code != http.StatusOK {
 			t.Fatalf("search returned %d: %s", response.Code, response.Body.String())
 		}

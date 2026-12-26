@@ -2,14 +2,9 @@ package recommendations
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
-	"net/url"
-	"sort"
-	"strconv"
 	"sync"
 	"time"
 
@@ -54,6 +49,8 @@ type RunStatus struct {
 	LastError    string       `json:"lastError,omitempty"`
 }
 
+// Service keeps a catalogue of titles similar to those that the users like, and
+// recommends from it.
 type Service struct {
 	Store *store.Store
 	TMDB  *tmdb.Client
@@ -63,6 +60,7 @@ type Service struct {
 	persist           sync.Mutex
 	running           bool
 	status            RunStatus
+	runs              sync.WaitGroup
 	root              context.Context
 	limiter           *time.Ticker
 	lastStatusPersist time.Time
@@ -72,45 +70,31 @@ func New(database *store.Store, client *tmdb.Client, log *slog.Logger) *Service 
 	return &Service{Store: database, TMDB: client, Log: log}
 }
 
-func (s *Service) Start(ctx context.Context) {
+// Run rebuilds the catalogue whenever it is due, until the context ends and the
+// current run has stopped.
+func (s *Service) Run(ctx context.Context) {
+	limiter := time.NewTicker(60 * time.Millisecond)
+	defer limiter.Stop()
 	s.mu.Lock()
-	s.root = ctx
-	if s.limiter == nil {
-		s.limiter = time.NewTicker(60 * time.Millisecond)
-	}
+	s.root, s.limiter = ctx, limiter
 	s.mu.Unlock()
-	go func() {
-		delay := time.NewTimer(30 * time.Second)
-		defer delay.Stop()
+	defer s.runs.Wait()
+	check := time.NewTimer(30 * time.Second)
+	defer check.Stop()
+	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-delay.C:
-			latest, err := s.Store.LatestRecommendationRun(ctx)
-			if errors.Is(err, sql.ErrNoRows) || (err == nil && runIsDue(latest)) {
-				_, _, _ = s.RunAsync()
+		case <-check.C:
+			check.Reset(12 * time.Hour)
+		}
+		latest, err := s.Store.LatestRecommendationRun(ctx)
+		if errors.Is(err, store.ErrNotFound) || (err == nil && runIsDue(latest)) {
+			if _, _, err := s.RunAsync(); err != nil {
+				s.Log.Warn("recommendation run could not start", "operation", "recommendations.run", "error", err)
 			}
 		}
-		ticker := time.NewTicker(12 * time.Hour)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				s.mu.Lock()
-				if s.limiter != nil {
-					s.limiter.Stop()
-					s.limiter = nil
-				}
-				s.mu.Unlock()
-				return
-			case <-ticker.C:
-				latest, err := s.Store.LatestRecommendationRun(ctx)
-				if errors.Is(err, sql.ErrNoRows) || (err == nil && runIsDue(latest)) {
-					_, _, _ = s.RunAsync()
-				}
-			}
-		}
-	}()
+	}
 }
 
 func runIsDue(run store.RecommendationRunRecord) bool {
@@ -125,6 +109,7 @@ func runIsDue(run store.RecommendationRunRecord) bool {
 	return err != nil || time.Since(parsed) >= weeklyInterval
 }
 
+// RunAsync starts a run, unless there is one already.
 func (s *Service) RunAsync() (RunStatus, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -145,7 +130,7 @@ func (s *Service) RunAsync() (RunStatus, bool, error) {
 	status.ID = id
 	s.status = status
 	s.running = true
-	go s.run(ctx, id)
+	s.runs.Go(func() { s.run(ctx, id) })
 	return status, true, nil
 }
 
@@ -158,7 +143,7 @@ func (s *Service) Status(ctx context.Context) (RunStatus, error) {
 	}
 	s.mu.RUnlock()
 	record, err := s.Store.LatestRecommendationRun(ctx)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return RunStatus{}, err
 	}
 	status := RunStatus{State: "idle", Phase: "idle"}
@@ -179,14 +164,18 @@ func (s *Service) run(ctx context.Context, id int64) {
 		s.running = false
 		s.mu.Unlock()
 	}()
+	s.finish(ctx, id, s.build(ctx, id))
+}
+
+// build completes what the users like, looks for titles that share something
+// with it, and completes those.
+func (s *Service) build(ctx context.Context, id int64) error {
 	if err := s.Store.ResetRecommendationCandidates(ctx); err != nil {
-		s.finish(ctx, id, err)
-		return
+		return err
 	}
 	seeds, err := s.Store.RecommendationSeeds(ctx, 0)
 	if err != nil {
-		s.finish(ctx, id, err)
-		return
+		return err
 	}
 	users, seedKeys := distinctSeeds(seeds)
 	catalogCount, _ := s.Store.CatalogMediaCount(ctx)
@@ -196,23 +185,19 @@ func (s *Service) run(ctx context.Context, id int64) {
 	})
 	missing, err := s.Store.MissingCatalogKeys(ctx, seedKeys)
 	if err != nil {
-		s.finish(ctx, id, err)
-		return
+		return err
 	}
 	if _, err = s.Store.AddRecommendationCandidates(ctx, missing); err != nil {
-		s.finish(ctx, id, err)
-		return
+		return err
 	}
 	s.setPhase(ctx, id, "hydration")
 	if err = s.hydratePending(ctx, id); err != nil {
-		s.finish(ctx, id, err)
-		return
+		return err
 	}
 
 	seedFeatures, err := s.Store.CatalogFeaturesForKeys(ctx, seedKeys)
 	if err != nil {
-		s.finish(ctx, id, err)
-		return
+		return err
 	}
 	signals := signalsForSeeds(seedFeatures, seeds)
 	tasks := discoveryTasks(signals)
@@ -230,8 +215,7 @@ func (s *Service) run(ctx context.Context, id int64) {
 		}
 		added, addErr := s.Store.AddRecommendationCandidates(ctx, keys)
 		if addErr != nil {
-			s.finish(ctx, id, addErr)
-			return
+			return addErr
 		}
 		s.update(ctx, id, func(status *RunStatus) {
 			status.Discovery.Done++
@@ -240,11 +224,7 @@ func (s *Service) run(ctx context.Context, id int64) {
 		})
 	}
 	s.setPhase(ctx, id, "hydration")
-	if err = s.hydratePending(ctx, id); err != nil {
-		s.finish(ctx, id, err)
-		return
-	}
-	s.finish(ctx, id, nil)
+	return s.hydratePending(ctx, id)
 }
 
 func distinctSeeds(seeds []store.RecommendationSeed) (map[int64]bool, []store.CatalogKey) {
@@ -259,283 +239,6 @@ func distinctSeeds(seeds []store.RecommendationSeed) (map[int64]bool, []store.Ca
 		}
 	}
 	return users, keys
-}
-
-type signalSet struct {
-	Genres, Keywords, Actors, Directors, Companies map[int]bool
-}
-
-func (s signalSet) counts() SignalCounts {
-	return SignalCounts{Genres: len(s.Genres), Keywords: len(s.Keywords), Actors: len(s.Actors), Directors: len(s.Directors), Companies: len(s.Companies)}
-}
-
-func signalsForSeeds(featuresByKey map[store.CatalogKey]store.CatalogFeatures, seeds []store.RecommendationSeed) signalSet {
-	result := signalSet{Genres: map[int]bool{}, Keywords: map[int]bool{}, Actors: map[int]bool{}, Directors: map[int]bool{}, Companies: map[int]bool{}}
-	for _, seed := range seeds {
-		features, ok := featuresByKey[seed.CatalogKey]
-		if !ok {
-			continue
-		}
-		addIDs(result.Genres, features.Genres)
-		addIDs(result.Keywords, features.Keywords)
-		addIDs(result.Actors, features.Cast)
-		addIDs(result.Directors, features.Directors)
-		addIDs(result.Companies, features.Companies)
-	}
-	return result
-}
-
-func addIDs(target map[int]bool, values []int) {
-	for _, value := range values {
-		if value > 0 {
-			target[value] = true
-		}
-	}
-}
-
-type discoveryTask struct {
-	MediaType, SignalType string
-	SignalID              int
-}
-
-func discoveryTasks(signals signalSet) []discoveryTask {
-	tasks := []discoveryTask{}
-	for _, mediaType := range []string{"movie", "tv"} {
-		for _, definition := range []struct {
-			name string
-			ids  map[int]bool
-		}{{"genre", signals.Genres}, {"keyword", signals.Keywords}, {"company", signals.Companies}, {"actor", signals.Actors}, {"director", signals.Directors}} {
-			ids := make([]int, 0, len(definition.ids))
-			for id := range definition.ids {
-				ids = append(ids, id)
-			}
-			sort.Ints(ids)
-			for _, id := range ids {
-				tasks = append(tasks, discoveryTask{MediaType: mediaType, SignalType: definition.name, SignalID: id})
-			}
-		}
-	}
-	return tasks
-}
-
-func (s *Service) discoverTask(ctx context.Context, task discoveryTask) ([]store.CatalogKey, error) {
-	if task.MediaType == "tv" && (task.SignalType == "actor" || task.SignalType == "director") {
-		return s.discoverPersonTV(ctx, task)
-	}
-	cursor, err := s.Store.RecommendationDiscoveryPage(ctx, task.MediaType, task.SignalType, task.SignalID, "popularity.desc")
-	if err != nil {
-		return nil, err
-	}
-	pages := []int{1}
-	if cursor > 1 {
-		pages = append(pages, cursor)
-	}
-	seen := map[store.CatalogKey]bool{}
-	keys := []store.CatalogKey{}
-	lastTotalPages := 500
-	for _, page := range pages {
-		query := url.Values{"sort_by": {"popularity.desc"}, "include_adult": {"false"}, "page": {strconv.Itoa(page)}}
-		parameter := map[string]string{"genre": "with_genres", "keyword": "with_keywords", "company": "with_companies", "actor": "with_cast", "director": "with_crew"}[task.SignalType]
-		query.Set(parameter, strconv.Itoa(task.SignalID))
-		response, requestErr := s.tmdbGet(ctx, "/discover/"+task.MediaType, query)
-		if requestErr != nil {
-			return nil, requestErr
-		}
-		var listing struct {
-			Page       int `json:"page"`
-			TotalPages int `json:"total_pages"`
-			Results    []struct {
-				ID int `json:"id"`
-			} `json:"results"`
-		}
-		if err := json.Unmarshal(response, &listing); err != nil {
-			return nil, err
-		}
-		if listing.TotalPages > 0 {
-			lastTotalPages = listing.TotalPages
-		}
-		for _, result := range listing.Results {
-			key := store.CatalogKey{MediaType: task.MediaType, TMDBID: result.ID}
-			if result.ID > 0 && !seen[key] {
-				seen[key] = true
-				keys = append(keys, key)
-			}
-		}
-	}
-	next := cursor + 1
-	if cursor == 1 {
-		next = 2
-	}
-	if next > lastTotalPages || next > 500 {
-		next = 1
-	}
-	if err := s.Store.SetRecommendationDiscoveryPage(ctx, task.MediaType, task.SignalType, task.SignalID, "popularity.desc", next); err != nil {
-		return nil, err
-	}
-	return keys, nil
-}
-
-func (s *Service) discoverPersonTV(ctx context.Context, task discoveryTask) ([]store.CatalogKey, error) {
-	response, err := s.tmdbGet(ctx, fmt.Sprintf("/person/%d/tv_credits", task.SignalID), url.Values{"language": {"en-US"}})
-	if err != nil {
-		return nil, err
-	}
-	var credits struct {
-		Cast []struct {
-			ID int `json:"id"`
-		} `json:"cast"`
-		Crew []struct {
-			ID  int    `json:"id"`
-			Job string `json:"job"`
-		} `json:"crew"`
-	}
-	if err := json.Unmarshal(response, &credits); err != nil {
-		return nil, err
-	}
-	keys := []store.CatalogKey{}
-	seen := map[int]bool{}
-	if task.SignalType == "actor" {
-		for _, item := range credits.Cast {
-			if item.ID > 0 && !seen[item.ID] {
-				seen[item.ID] = true
-				keys = append(keys, store.CatalogKey{MediaType: "tv", TMDBID: item.ID})
-			}
-		}
-	} else {
-		for _, item := range credits.Crew {
-			if item.ID > 0 && !seen[item.ID] {
-				seen[item.ID] = true
-				keys = append(keys, store.CatalogKey{MediaType: "tv", TMDBID: item.ID})
-			}
-		}
-	}
-	return keys, nil
-}
-
-func (s *Service) hydratePending(ctx context.Context, runID int64) error {
-	keys, err := s.Store.PendingRecommendationCandidates(ctx, 0)
-	if err != nil {
-		return err
-	}
-	s.update(ctx, runID, func(status *RunStatus) {
-		status.Hydration.Total += len(keys)
-		status.Pending += len(keys)
-	})
-	jobs := make(chan store.CatalogKey)
-	var workers sync.WaitGroup
-	for range hydrationWorkers {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			for key := range jobs {
-				if startErr := s.Store.StartRecommendationCandidate(ctx, key); startErr != nil {
-					s.recordHydration(ctx, runID, true)
-					continue
-				}
-				if hydrateErr := s.hydrate(ctx, key); hydrateErr != nil {
-					_ = s.Store.FailRecommendationCandidate(ctx, key, hydrateErr.Error())
-					s.Log.Warn("recommendation candidate hydration failed", "mediaType", key.MediaType, "tmdbId", key.TMDBID, "error", hydrateErr)
-					s.recordHydration(ctx, runID, true)
-					continue
-				}
-				s.recordHydration(ctx, runID, false)
-			}
-		}()
-	}
-	for _, key := range keys {
-		select {
-		case <-ctx.Done():
-			close(jobs)
-			workers.Wait()
-			return ctx.Err()
-		case jobs <- key:
-		}
-	}
-	close(jobs)
-	workers.Wait()
-	return ctx.Err()
-}
-
-func (s *Service) recordHydration(ctx context.Context, runID int64, failed bool) {
-	refreshCatalog := false
-	s.update(ctx, runID, func(status *RunStatus) {
-		status.Hydration.Done++
-		if failed {
-			status.Hydration.Failed++
-		}
-		if status.Pending > 0 {
-			status.Pending--
-		}
-		refreshCatalog = status.Hydration.Done%25 == 0
-	})
-	if !refreshCatalog {
-		return
-	}
-	count, err := s.Store.CatalogMediaCount(ctx)
-	if err != nil {
-		return
-	}
-	s.update(ctx, runID, func(status *RunStatus) { status.CatalogCount = count })
-}
-
-func (s *Service) hydrate(ctx context.Context, key store.CatalogKey) error {
-	appendResources := "credits,keywords,translations"
-	if key.MediaType == "movie" {
-		appendResources += ",release_dates"
-	} else {
-		appendResources += ",content_ratings"
-	}
-	payload, err := s.tmdbGet(ctx, fmt.Sprintf("/%s/%d", key.MediaType, key.TMDBID), url.Values{"language": {"en-US"}, "append_to_response": {appendResources}})
-	if err != nil {
-		return err
-	}
-	parsed, err := parseCompleteMedia(key.MediaType, key.TMDBID, payload)
-	if err != nil {
-		return err
-	}
-	if err = s.Store.ReplaceMediaCredits(ctx, key.MediaType, key.TMDBID, parsed.People, parsed.Credits); err != nil {
-		return err
-	}
-	if err = s.Store.ReplaceMediaCompanies(ctx, key.MediaType, key.TMDBID, parsed.Companies); err != nil {
-		return err
-	}
-	if err = s.Store.ReplaceMediaGenres(ctx, key.MediaType, key.TMDBID, "en-US", parsed.Genres); err != nil {
-		return err
-	}
-	if err = s.Store.ReplaceMediaKeywords(ctx, key.MediaType, key.TMDBID, parsed.Keywords); err != nil {
-		return err
-	}
-	return s.Store.PutCatalogMedia(ctx, parsed.Catalog)
-}
-
-func (s *Service) tmdbGet(ctx context.Context, path string, query url.Values) ([]byte, error) {
-	s.mu.RLock()
-	limiter := s.limiter
-	s.mu.RUnlock()
-	if limiter != nil {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-limiter.C:
-		}
-	}
-	var last error
-	for attempt := 0; attempt < 3; attempt++ {
-		response, err := s.TMDB.Get(ctx, path, query, false)
-		if err == nil {
-			return response.Body, nil
-		}
-		last = err
-		if response.Status != 429 && response.Status < 500 {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(time.Duration(attempt+1) * time.Second):
-		}
-	}
-	return nil, last
 }
 
 func (s *Service) setPhase(ctx context.Context, id int64, phase string) {
@@ -569,7 +272,12 @@ func (s *Service) persistCurrentStatus(ctx context.Context, id int64) {
 	}
 }
 
+// finish records how a run ended, even when it was interrupted.
 func (s *Service) finish(ctx context.Context, id int64, runErr error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	catalogCount, _ := s.Store.CatalogMediaCount(ctx)
+	counts, _ := s.Store.RecommendationCandidateCounts(ctx)
 	s.mu.Lock()
 	if runErr != nil {
 		s.status.State = "failed"
@@ -580,8 +288,7 @@ func (s *Service) finish(ctx context.Context, id int64, runErr error) {
 	}
 	s.status.FinishedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	s.status.UpdatedAt = s.status.FinishedAt
-	s.status.CatalogCount, _ = s.Store.CatalogMediaCount(ctx)
-	counts, _ := s.Store.RecommendationCandidateCounts(ctx)
+	s.status.CatalogCount = catalogCount
 	s.status.Pending = counts["pending"] + counts["processing"] + counts["failed"]
 	status := s.status
 	s.mu.Unlock()

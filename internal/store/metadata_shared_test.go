@@ -112,3 +112,26 @@ func TestLegacyMetadataMigrationNormalizesAndKeepsNewestDocument(t *testing.T) {
 		t.Fatalf("legacy user ownership remains: hasUserID=%v err=%v", hasUserID, err)
 	}
 }
+
+func TestMoviesStoredBeforeTheirCompaniesAreIndexed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	database, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := database.PutMetadata(ctx, "movie", 7, "es-ES", []byte(`{"id":7,"production_companies":[{"id":3,"name":"Studio"}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.DB.Exec("DELETE FROM app_state WHERE key='movie_companies_v1'"); err != nil {
+		t.Fatal(err)
+	}
+	database.Close()
+	if database, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if media, err := database.LocalMediaForCompanies(ctx, "es-ES", "movie", []int{3}); err != nil || len(media) != 1 {
+		t.Fatalf("media = %v, %v", media, err)
+	}
+}

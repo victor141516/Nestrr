@@ -2,10 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -13,7 +17,6 @@ import (
 	"github.com/victor141516/Nestrr/internal/config"
 	"github.com/victor141516/Nestrr/internal/integrations"
 	"github.com/victor141516/Nestrr/internal/keywords"
-	"github.com/victor141516/Nestrr/internal/media"
 	"github.com/victor141516/Nestrr/internal/ratings"
 	"github.com/victor141516/Nestrr/internal/recommendations"
 	"github.com/victor141516/Nestrr/internal/server"
@@ -21,42 +24,90 @@ import (
 	"github.com/victor141516/Nestrr/internal/tmdb"
 )
 
+const (
+	shutdownGrace    = 15 * time.Second
+	sessionRetention = 7 * 24 * time.Hour
+)
+
 func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx); err != nil {
+		slog.Error("Nestrr stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context) error {
 	cfg, err := config.Load()
 	if err != nil {
-		slog.Error("invalid configuration", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("invalid configuration: %w", err)
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	slog.SetDefault(log)
 	db, err := store.Open(cfg.DatabasePath)
 	if err != nil {
-		log.Error("database open failed", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("open database: %w", err)
 	}
 	defer db.Close()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+
 	client := &http.Client{Timeout: 20 * time.Second}
-	integration := integrations.New(cfg.JackettHost, cfg.JackettAPIKey, cfg.QBittorrentHost, cfg.QBittorrentUsername, cfg.QBittorrentPassword, cfg.QBittorrentShowCategory, cfg.QBittorrentMovieCategory, log)
-	integration.Start(ctx)
+	services := integrations.New(cfg.JackettHost, cfg.JackettAPIKey, cfg.QBittorrentHost, cfg.QBittorrentUsername, cfg.QBittorrentPassword, log)
 	keywordCatalog := keywords.New(db, client, log)
-	keywordCatalog.Start(ctx)
-	ratingService := &ratings.Service{MDBListBaseURL: cfg.MDBListBaseURL, MDBListAPIKey: cfg.MDBListAPIKey, OMDbBaseURL: cfg.OMDbBaseURL, OMDbAPIKey: cfg.OMDbAPIKey, HTTP: client, Store: db, Log: log}
 	tmdbClient := &tmdb.Client{BaseURL: cfg.TMDBBaseURL, Token: cfg.TMDBBearerToken, TTL: cfg.TMDBCacheTTL, HTTP: client, Store: db, Log: log}
 	recommendationService := recommendations.New(db, tmdbClient, log)
-	recommendationService.Start(ctx)
-	app := &server.Server{Config: cfg, Store: db, Auth: &auth.Manager{Store: db, Secret: []byte(cfg.JWTSecret), AccessTTL: cfg.AccessTTL, RefreshTTL: cfg.RefreshTTL}, TMDB: tmdbClient, Ratings: ratingService, Recommendations: recommendationService, Keywords: keywordCatalog, Media: media.Resolver{MoviesRoot: cfg.MovieLibraryRoot, ShowsRoot: cfg.ShowLibraryRoot}, Integrations: integration, Log: log, HTTP: client}
-	srv := &http.Server{Addr: cfg.ListenAddr, Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}
-	go func() {
-		log.Info("Nestrr listening", "address", cfg.ListenAddr, "publicOrigin", cfg.PublicOrigin)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Error("HTTP server failed", "error", err)
-			stop()
+	app := server.New(server.Options{
+		Config: cfg, Store: db, TMDB: tmdbClient, Recommendations: recommendationService, Keywords: keywordCatalog, Integrations: services, Log: log, HTTP: client,
+		Auth:    &auth.Manager{Store: db, Secret: []byte(cfg.JWTSecret), AccessTTL: cfg.AccessTTL, RefreshTTL: cfg.RefreshTTL},
+		Ratings: &ratings.Service{MDBListBaseURL: cfg.MDBListBaseURL, MDBListAPIKey: cfg.MDBListAPIKey, OMDbBaseURL: cfg.OMDbBaseURL, OMDbAPIKey: cfg.OMDbAPIKey, TMDB: tmdbClient, HTTP: client, Store: db, Log: log},
+	})
+
+	listener, err := net.Listen("tcp", cfg.ListenAddr)
+	if err != nil {
+		return err
+	}
+	log.Info("Nestrr listening", "address", cfg.ListenAddr, "publicOrigin", cfg.PublicOrigin)
+	srv := &http.Server{Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}
+	srv.RegisterOnShutdown(app.StopStreams)
+
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	var background sync.WaitGroup
+	for _, task := range []func(context.Context){services.Run, keywordCatalog.Run, recommendationService.Run, func(ctx context.Context) { pruneSessions(ctx, db, log) }} {
+		background.Go(func() { task(ctx) })
+	}
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(listener) }()
+
+	select {
+	case err = <-served: // it was not asked to stop
+		stop()
+	case <-ctx.Done():
+		grace, cancel := context.WithTimeout(context.Background(), shutdownGrace)
+		defer cancel()
+		err = srv.Shutdown(grace)
+	}
+	// The database closes after everything that uses it.
+	background.Wait()
+	tmdbClient.Wait()
+	if errors.Is(err, context.DeadlineExceeded) {
+		log.Warn("some requests did not finish in time")
+		return nil
+	}
+	return err
+}
+
+func pruneSessions(ctx context.Context, db *store.Store, log *slog.Logger) {
+	ticker := time.NewTicker(24 * time.Hour)
+	defer ticker.Stop()
+	for {
+		if err := db.PruneRefreshSessions(ctx, time.Now().Add(-sessionRetention)); err != nil && ctx.Err() == nil {
+			log.Warn("old sessions could not be deleted", "operation", "sessions.prune", "error", err)
 		}
-	}()
-	<-ctx.Done()
-	shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	_ = srv.Shutdown(shutdown)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }

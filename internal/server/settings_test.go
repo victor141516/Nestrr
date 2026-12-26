@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/victor141516/Nestrr/internal/auth"
 	"github.com/victor141516/Nestrr/internal/store"
 )
 
@@ -23,22 +22,21 @@ func settingsTestServer(t *testing.T) (*Server, store.User) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Server{Store: db}, user
+	return newTestServer(Options{Store: db}), user
 }
 
-func patchSettings(t *testing.T, s *Server, userID int64, body string) *httptest.ResponseRecorder {
+func patchSettings(t *testing.T, s *Server, user store.User, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest("PATCH", "/api/v1/me/settings", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
-	req = req.WithContext(context.WithValue(req.Context(), claimsKey, auth.Claims{UserID: userID}))
 	response := httptest.NewRecorder()
-	s.settings(response, req)
+	s.settings(response, as(user, req))
 	return response
 }
 
 func TestSettingsUpdatesAccentWithoutChangingLanguage(t *testing.T) {
 	s, user := settingsTestServer(t)
-	response := patchSettings(t, s, user.ID, `{"accentColor":"#38bdf8"}`)
+	response := patchSettings(t, s, user, `{"accentColor":"#38bdf8"}`)
 	if response.Code != 200 {
 		t.Fatalf("unexpected response: %d %s", response.Code, response.Body.String())
 	}
@@ -53,7 +51,7 @@ func TestSettingsUpdatesAccentWithoutChangingLanguage(t *testing.T) {
 
 func TestSettingsRejectsUnsupportedAccent(t *testing.T) {
 	s, user := settingsTestServer(t)
-	response := patchSettings(t, s, user.ID, `{"accentColor":"#000000"}`)
+	response := patchSettings(t, s, user, `{"accentColor":"#000000"}`)
 	if response.Code != 400 {
 		t.Fatalf("unsupported accent returned %d: %s", response.Code, response.Body.String())
 	}

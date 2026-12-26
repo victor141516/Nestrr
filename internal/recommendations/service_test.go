@@ -26,21 +26,6 @@ func recommendationTestStore(t *testing.T) *store.Store {
 	return database
 }
 
-func TestParseCompleteMediaRejectsListingsAndIndexesFeatures(t *testing.T) {
-	if _, err := parseCompleteMedia("movie", 1, []byte(`{"page":1,"results":[{"id":1}]}`)); err == nil {
-		t.Fatal("listing payload was accepted as canonical detail")
-	}
-	payload := []byte(`{"id":1,"title":"Complete","genres":[{"id":12}],"keywords":{"keywords":[{"id":22}]},"production_companies":[{"id":32,"name":"Studio"}],"credits":{"cast":[{"id":42,"name":"Actor","credit_id":"cast","order":0}],"crew":[{"id":52,"name":"Director","credit_id":"crew","job":"Director","department":"Directing"}]}}`)
-	parsed, err := parseCompleteMedia("movie", 1, payload)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var features store.CatalogFeatures
-	if json.Unmarshal(parsed.Catalog.Features, &features) != nil || len(features.Genres) != 1 || len(features.Keywords) != 1 || len(features.Cast) != 1 || len(features.Directors) != 1 || len(features.Companies) != 1 {
-		t.Fatalf("incomplete feature extraction: %#v", features)
-	}
-}
-
 func TestRunHydratesCandidatesAndRecommendationsStayLocal(t *testing.T) {
 	database := recommendationTestStore(t)
 	ctx := context.Background()

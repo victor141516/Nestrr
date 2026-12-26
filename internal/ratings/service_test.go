@@ -156,3 +156,28 @@ func TestMDBListBatchUsesFreeTierChunkSize(t *testing.T) {
 		t.Fatalf("expected two batches, got %d", calls.Load())
 	}
 }
+
+func TestFailedProviderIsLeftAlone(t *testing.T) {
+	var calls atomic.Int32
+	mdb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer mdb.Close()
+	database, err := store.Open(filepath.Join(t.TempDir(), "ratings.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	service := &Service{MDBListBaseURL: mdb.URL, MDBListAPIKey: "key", HTTP: mdb.Client(), Store: database}
+	references := make([]Reference, 30)
+	for index := range references {
+		references[index] = Reference{MediaType: "movie", TMDBID: index + 1}
+	}
+	for range 3 {
+		service.Resolve(context.Background(), references, false)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("a provider that is down was asked %d times", calls.Load())
+	}
+}

@@ -24,3 +24,8 @@ func NormalizeLanguage(value string) string {
 	}
 	return strings.Join(parts, "-")
 }
+
+// NormalizeName returns the form in which names and titles are compared.
+func NormalizeName(value string) string {
+	return strings.ToLower(strings.Join(strings.Fields(value), " "))
+}

@@ -5,7 +5,7 @@ All Nestrr client operations live under `/api/v1`. Except setup/bootstrap/login/
 ## Nestrr
 
 - `GET /setup` exposes `rottenTomatoesEnabled` when MDBList or OMDb is configured; `POST /auth/bootstrap`; `POST /auth/login`; `POST /auth/refresh`; `POST /auth/logout`.
-- `GET /me`; `PATCH /me/settings` accepts the account-scoped `language` and `accentColor` preferences; `DELETE /me/metadata`.
+- `GET /me`; `PATCH /me/settings` accepts the account-scoped `language` and `accentColor` preferences; `DELETE /admin/metadata` clears the shared metadata (administrator).
 - `GET /catalog/{operation}` proxies versioned search, discover, genre, movie, collection, show, season, episode, and recommendation operations while preserving TMDB JSON. Movie and series objects gain `rotten_tomatoes_score` when the optional permanently cached rating lookup succeeds; `refresh=true` forces both metadata and rating refresh.
 - `POST /availability/check` accepts localized display names plus TMDB identity fields such as `originalTitle`, `originalShow`, `originalLanguage`, and `showTmdbId`. Filesystem resolution always derives the canonical English TMDB name; localized names are never used as paths. `GET /availability/stream?items=<base64url-json>` emits one `availability` SSE event per item.
 - `GET /library` enumerates canonical files and attaches resolved TMDB metadata when available.
@@ -14,7 +14,7 @@ All Nestrr client operations live under `/api/v1`. Except setup/bootstrap/login/
 - `GET /integrations/status`; `GET /torrents/search?q=...`; `POST /torrents/submit` with `URL`, `Category`, `MediaType`, and `TMDBID`.
 - Administrator: `GET/POST /admin/users`, `PATCH/DELETE /admin/users/{id}`, `PUT /admin/users/{id}/password`, `POST /admin/users/{id}/impersonate`, `POST /admin/impersonation/stop`, and `GET /admin/state`.
 
-Access tokens are JWTs with a two-hour default lifetime. Browser refresh tokens are rotating HttpOnly, SameSite=Strict cookies and refresh enforces the configured origin. Native clients may request/return the refresh token in JSON.
+Access tokens are JWTs with a two-hour default lifetime. Browser refresh tokens are rotating HttpOnly, SameSite=Strict cookies and refresh enforces the configured origin. Native clients may request/return the refresh token in JSON, also to log out. A refresh token that was exchanged a moment ago is answered with 409 `refresh_superseded`: another tab was faster, and the browser already has the new cookie.
 
 Plarr events use `source: "plarr"`, `version: 1`, UUID-like `eventId`/`sessionId`, absolute position/duration, media type and TMDB ID. Event IDs are idempotent. `qualified` indicates that the initial 30 seconds of continuous playback since the latest seek have elapsed. Before qualification Nestrr may retain track preferences, but does not expose resumable progress. Once progress exists, subsequent positions are stored immediately. At 95%, playback completion adds the movie or fully completed series to Watched and removes it from Watch Later; manual Watched-list changes do not alter playback progress.
 

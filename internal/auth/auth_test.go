@@ -3,10 +3,12 @@ package auth
 import (
 	"context"
 	"database/sql"
-	"github.com/victor141516/Nestrr/internal/store"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/victor141516/Nestrr/internal/store"
 )
 
 func TestRefreshTokensRotateOnce(t *testing.T) {
@@ -27,8 +29,16 @@ func TestRefreshTokensRotateOnce(t *testing.T) {
 	if err != nil || next.RefreshToken == first.RefreshToken {
 		t.Fatalf("rotation failed: %v", err)
 	}
-	if _, err = m.Rotate(ctx, first.RefreshToken); err == nil {
-		t.Fatal("used refresh token rotated twice")
+	if _, err = m.Rotate(ctx, first.RefreshToken); !errors.Is(err, ErrSupersededRefresh) {
+		t.Fatalf("a token that another tab has just used: %v", err)
+	}
+	if err = m.Revoke(ctx, next.RefreshToken); err != nil {
+		t.Fatal(err)
+	}
+	for _, token := range []string{first.RefreshToken, next.RefreshToken} {
+		if _, err = m.Rotate(ctx, token); !errors.Is(err, ErrInvalidRefresh) {
+			t.Fatalf("a token of a closed session: %v", err)
+		}
 	}
 	claims, err := m.Parse(next.AccessToken)
 	if err != nil || claims.UserID != u.ID || !claims.IsAdmin {

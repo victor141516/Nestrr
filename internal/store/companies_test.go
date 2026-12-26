@@ -14,7 +14,7 @@ func TestCompanySearchAndMediaRelations(t *testing.T) {
 		{TMDBID: 1, Name: "Appian Way", OriginCountry: "US"},
 		{TMDBID: 2, Name: "Sikelia Productions", OriginCountry: "US"},
 	}
-	if err := database.ReplaceMediaCompanies(ctx, "movie", 42, companies); err != nil {
+	if err := database.ReplaceMediaCompanies(ctx, CatalogKey{MediaType: "movie", TMDBID: 42}, companies); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.PutMetadata(ctx, "movie", 42, "es-ES", []byte(`{"id":42,"title":"Película"}`)); err != nil {

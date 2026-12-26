@@ -2,10 +2,11 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
-	"sync"
 	"testing"
+	"time"
 )
 
 func testStore(t *testing.T) *Store {
@@ -47,88 +48,6 @@ func TestUserPreferencesPersistAccentColor(t *testing.T) {
 		t.Fatalf("preferences were not persisted: %#v", u)
 	}
 }
-func TestPlaybackCompletionRulesAndResume(t *testing.T) {
-	s := testStore(t)
-	ctx := context.Background()
-	u, _ := s.CreateFirstAdmin(ctx, "admin", "hash", "en-US")
-	p := Progress{MediaType: "movie", TMDBID: 10, PositionSeconds: 96, DurationSeconds: 100, LastEventID: "one", LastSessionID: "s"}
-	got, err := s.UpsertProgress(ctx, u.ID, p, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Watched {
-		t.Fatal("unqualified progress above 95% marked watched")
-	}
-	p.LastEventID = "two"
-	got, err = s.UpsertProgress(ctx, u.ID, p, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !got.Watched || got.ResumeSeconds != 91 {
-		t.Fatalf("qualified completion rule failed: %#v", got)
-	}
-}
-
-func TestConcurrentPlaybackProgressWritesAreSerialized(t *testing.T) {
-	s := testStore(t)
-	ctx := context.Background()
-	u, _ := s.CreateFirstAdmin(ctx, "admin", "hash", "en-US")
-
-	const writers = 24
-	errorsFound := make(chan error, writers)
-	var group sync.WaitGroup
-	for index := range writers {
-		group.Add(1)
-		go func() {
-			defer group.Done()
-			_, err := s.UpsertProgress(ctx, u.ID, Progress{
-				MediaType:       "movie",
-				TMDBID:          1000 + index,
-				PositionSeconds: 40,
-				DurationSeconds: 100,
-				LastEventID:     fmt.Sprintf("concurrent-%d", index),
-				LastSessionID:   "shared-session",
-			}, true)
-			errorsFound <- err
-		}()
-	}
-	group.Wait()
-	close(errorsFound)
-	for err := range errorsFound {
-		if err != nil {
-			t.Fatalf("concurrent progress write failed: %v", err)
-		}
-	}
-}
-
-func TestInitialProgressRequiresQualificationThenUpdatesImmediately(t *testing.T) {
-	s := testStore(t)
-	ctx := context.Background()
-	u, _ := s.CreateFirstAdmin(ctx, "admin", "hash", "en-US")
-	p := Progress{MediaType: "movie", TMDBID: 20, PositionSeconds: 40, DurationSeconds: 100, LastEventID: "gate-one", LastSessionID: "s"}
-	got, err := s.UpsertProgress(ctx, u.ID, p, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Started || got.PositionSeconds != 0 {
-		t.Fatalf("unqualified first playback became started: %#v", got)
-	}
-	items, _ := s.ListProgress(ctx, u.ID)
-	if len(items) != 0 {
-		t.Fatalf("pre-threshold row leaked into progress: %#v", items)
-	}
-	p.LastEventID = "gate-two"
-	got, err = s.UpsertProgress(ctx, u.ID, p, true)
-	if err != nil || !got.Started || got.PositionSeconds != 40 {
-		t.Fatalf("qualified playback was not stored: %#v %v", got, err)
-	}
-	p.PositionSeconds, p.LastEventID = 96, "gate-three"
-	got, err = s.UpsertProgress(ctx, u.ID, p, false)
-	if err != nil || !got.Watched || got.PositionSeconds != 96 {
-		t.Fatalf("existing progress did not update immediately: %#v %v", got, err)
-	}
-}
-
 func TestMediaListsArePerUserAndSystemListsCannotBeDeleted(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
@@ -140,7 +59,7 @@ func TestMediaListsArePerUserAndSystemListsCannotBeDeleted(t *testing.T) {
 	}
 	watched, _ := s.SystemMediaList(ctx, member.ID, "watched")
 	item := MediaListItem{MediaType: "movie", TMDBID: 42, Title: "A Movie"}
-	if err := s.AddMediaListItem(ctx, member.ID, watched.ID, item); err != nil {
+	if _, _, err := s.AddMediaListItem(ctx, member.ID, watched.ID, item); err != nil {
 		t.Fatal(err)
 	}
 	memberships, _ := s.ListMemberships(ctx, member.ID)
@@ -169,13 +88,13 @@ func TestMediaListItemRestoreKeepsOriginalDateAndOverview(t *testing.T) {
 		Overview:  "An insomniac meets a soap maker.",
 		AddedAt:   addedAt,
 	}
-	if err := s.AddMediaListItem(ctx, u.ID, list.ID, item); err != nil {
+	if _, _, err := s.AddMediaListItem(ctx, u.ID, list.ID, item); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RemoveMediaListItem(ctx, u.ID, list.ID, "movie", 550); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddMediaListItem(ctx, u.ID, list.ID, item); err != nil {
+	if _, _, err := s.AddMediaListItem(ctx, u.ID, list.ID, item); err != nil {
 		t.Fatal(err)
 	}
 	items, err := s.MediaListItems(ctx, u.ID, list.ID, "", "addedAt", "desc")
@@ -187,78 +106,18 @@ func TestMediaListItemRestoreKeepsOriginalDateAndOverview(t *testing.T) {
 	}
 }
 
-func TestSeriesCompletionIncludesReleasedSpecials(t *testing.T) {
-	s := testStore(t)
-	ctx := context.Background()
-	u, _ := s.CreateFirstAdmin(ctx, "admin", "hash", "en-US")
-	showID := 77
-	_ = s.PutMetadata(ctx, "tv", showID, "en-US", []byte(`{"id":77,"seasons":[{"season_number":0},{"season_number":1}]}`))
-	_ = s.PutMetadata(ctx, "season", showID*1000, "en-US", []byte(`{"episodes":[{"id":700,"air_date":"2020-01-01"}]}`))
-	_ = s.PutMetadata(ctx, "season", showID*1000+1, "en-US", []byte(`{"episodes":[{"id":701,"air_date":"2020-01-02"}]}`))
-	if _, err := s.SetEpisodeWatched(ctx, u.ID, Progress{TMDBID: 701, ShowTMDBID: showID, SeasonNumber: 1, EpisodeNumber: 1}, true); err != nil {
-		t.Fatal(err)
-	}
-	complete, err := s.ShowFullyWatched(ctx, u.ID, showID)
-	if err != nil || complete {
-		t.Fatalf("show completed without its special: %v %v", complete, err)
-	}
-	if _, err := s.SetEpisodeWatched(ctx, u.ID, Progress{TMDBID: 700, ShowTMDBID: showID, EpisodeNumber: 1}, true); err != nil {
-		t.Fatal(err)
-	}
-	complete, err = s.ShowFullyWatched(ctx, u.ID, showID)
-	if err != nil || !complete {
-		t.Fatalf("show did not complete after every released episode: %v %v", complete, err)
-	}
-}
-
-func TestEpisodeProgressKeepsSeriesContext(t *testing.T) {
-	s := testStore(t)
-	ctx := context.Background()
-	u, _ := s.CreateFirstAdmin(ctx, "admin", "hash", "en-US")
-	p := Progress{MediaType: "episode", TMDBID: 501, ShowTMDBID: 42, SeasonNumber: 3, EpisodeNumber: 7, PositionSeconds: 20, DurationSeconds: 100, LastEventID: "episode-one", LastSessionID: "s"}
-	got, err := s.UpsertProgress(ctx, u.ID, p, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.ShowTMDBID != 42 || got.SeasonNumber != 3 || got.EpisodeNumber != 7 {
-		t.Fatalf("episode context was not persisted: %#v", got)
-	}
-}
-
-func TestListProgressBackfillsLegacyEpisodeContextFromMetadata(t *testing.T) {
-	s := testStore(t)
-	ctx := context.Background()
-	u, _ := s.CreateFirstAdmin(ctx, "admin", "hash", "en-US")
-	p := Progress{MediaType: "episode", TMDBID: 987, PositionSeconds: 20, DurationSeconds: 100, LastEventID: "legacy-episode", LastSessionID: "s"}
-	if _, err := s.UpsertProgress(ctx, u.ID, p, true); err != nil {
-		t.Fatal(err)
-	}
-	cacheID := 42*1000 + 3
-	payload := []byte(fmt.Sprintf(`{"season_number":3,"episodes":[{"id":%d,"episode_number":7}]}`, p.TMDBID))
-	if err := s.PutMetadata(ctx, "season", cacheID, "en-US", payload); err != nil {
-		t.Fatal(err)
-	}
-	items, err := s.ListProgress(ctx, u.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(items) != 1 || items[0].ShowTMDBID != 42 || items[0].SeasonNumber != 3 || items[0].EpisodeNumber != 7 {
-		t.Fatalf("legacy episode context was not recovered: %#v", items)
-	}
-}
-
-func TestLatestTorrentAssociationSupportsLegacyTVKind(t *testing.T) {
+func TestTorrentAssociationsSupportLegacyTVKind(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
 	u, _ := s.CreateFirstAdmin(ctx, "admin", "hash", "en-US")
 	if err := s.AssociateTorrent(ctx, u.ID, "tv", 42, "0123456789abcdef0123456789abcdef01234567", "Shows"); err != nil {
 		t.Fatal(err)
 	}
-	association, err := s.LatestTorrentAssociation(ctx, u.ID, "show", 42)
-	if err != nil {
-		t.Fatal(err)
+	associations, err := s.TorrentAssociations(ctx, u.ID, "show", 42)
+	if err != nil || len(associations) != 1 {
+		t.Fatalf("legacy association was not found: %#v %v", associations, err)
 	}
-	if association.InfoHash != "0123456789abcdef0123456789abcdef01234567" || association.Category != "Shows" {
+	if association := associations[0]; association.InfoHash != "0123456789abcdef0123456789abcdef01234567" || association.Category != "Shows" {
 		t.Fatalf("unexpected association: %#v", association)
 	}
 }
@@ -291,5 +150,97 @@ func TestTorrentAssociationsReturnsEveryAssociatedTorrent(t *testing.T) {
 		if !got[hash] {
 			t.Fatalf("association %s is missing: %#v", hash, associations)
 		}
+	}
+}
+
+func TestWaitingToWriteCanBeCancelled(t *testing.T) {
+	s := testStore(t)
+	tx, err := s.beginWrite(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if err := s.PutMetadata(ctx, "movie", 1, "en-US", []byte(`{}`)); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a cancelled writer returned %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	_ = tx.Rollback() // as deferred by every caller
+	if err := s.PutMetadata(context.Background(), "movie", 1, "en-US", []byte(`{}`)); err != nil {
+		t.Fatalf("the turn to write was lost: %v", err)
+	}
+	if len(s.writing) != 0 {
+		t.Fatal("the turn to write was given back twice or never")
+	}
+}
+
+func TestErrorsTellConflictsFromMissingRows(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	admin, _ := s.CreateFirstAdmin(ctx, "admin", "hash", "en-US")
+	if _, err := s.CreateUser(ctx, admin.ID, "ADMIN", "hash", "en-US"); !errors.Is(err, ErrConflict) {
+		t.Errorf("repeated username: %v", err)
+	}
+	if err := s.ResetPassword(ctx, admin.ID, 99, "hash"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("password of nobody: %v", err)
+	}
+	list, _ := s.CreateMediaList(ctx, admin.ID, "Mine")
+	other, _ := s.CreateMediaList(ctx, admin.ID, "Other")
+	if _, err := s.RenameMediaList(ctx, admin.ID, other.ID, "mine"); !errors.Is(err, ErrConflict) {
+		t.Errorf("repeated list name: %v", err)
+	}
+	if _, err := s.RenameMediaList(ctx, admin.ID+1, list.ID, "Stolen"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("list of another user: %v", err)
+	}
+}
+
+func TestListItemsAreSortedByWhatWasStored(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	user, _ := s.CreateFirstAdmin(ctx, "admin", "hash", "en-US")
+	list, _ := s.CreateMediaList(ctx, user.ID, "Mine")
+	for _, item := range []MediaListItem{
+		{MediaType: "movie", TMDBID: 1, Title: "beta", VoteAverage: 9.9, VoteCount: 3, AddedAt: "2026-01-01T00:00:00Z"},
+		{MediaType: "movie", TMDBID: 2, Title: "Alpha", VoteAverage: 7, VoteCount: 500, AddedAt: "2026-01-02T00:00:00Z"},
+		{MediaType: "tv", TMDBID: 3, Title: "gamma", VoteAverage: 8, VoteCount: 500, AddedAt: "2026-01-03T00:00:00Z"},
+	} {
+		if _, _, err := s.AddMediaListItem(ctx, user.ID, list.ID, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for sort, want := range map[string]string{"": "[3 2 1]", "title": "[3 1 2]", "rating": "[3 2 1]"} {
+		items, err := s.MediaListItems(ctx, user.ID, list.ID, "", sort, "desc")
+		ids := []int{}
+		for _, item := range items {
+			ids = append(ids, item.TMDBID)
+		}
+		if got := fmt.Sprint(ids); err != nil || got != want {
+			t.Errorf("sorted by %q: %s, want %s (%v)", sort, got, want, err)
+		}
+	}
+}
+
+func TestShowCreditsKeepItsCreators(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	show := CatalogKey{MediaType: "tv", TMDBID: 5}
+	creator, actor := Person{TMDBID: 1, Name: "Creator"}, Person{TMDBID: 2, Name: "Actor"}
+	err := s.PutCompleteMedia(ctx, CompleteMedia{
+		Catalog: CatalogMedia{CatalogKey: show, Payload: []byte(`{}`), Features: []byte(`{}`), Title: "Show"},
+		People:  []Person{creator}, Credits: []MediaCredit{{CreditKey: CreatorCreditKey(1), PersonTMDBID: 1, CreditKind: "crew", Job: "Creator"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.ReplaceMediaCredits(ctx, show, []Person{actor}, []MediaCredit{{CreditKey: "a", PersonTMDBID: 2, CreditKind: "cast"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	features, err := s.CatalogFeaturesForKeys(ctx, []CatalogKey{show})
+	if got := features[show]; err != nil || len(got.Directors) != 1 || len(got.Cast) != 1 {
+		t.Fatalf("features = %#v, %v", got, err)
 	}
 }

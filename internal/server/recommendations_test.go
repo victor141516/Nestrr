@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/victor141516/Nestrr/internal/auth"
 	recommendationservice "github.com/victor141516/Nestrr/internal/recommendations"
 	"github.com/victor141516/Nestrr/internal/store"
 )
@@ -25,13 +24,7 @@ func recommendationServer(t *testing.T) (*Server, store.User) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Server{Store: database, Recommendations: recommendationservice.New(database, nil, slog.Default())}, user
-}
-
-func recommendationRequest(method, target string, user store.User) *http.Request {
-	request := httptest.NewRequest(method, target, nil)
-	claims := auth.Claims{UserID: user.ID, IsAdmin: user.IsAdmin}
-	return request.WithContext(context.WithValue(request.Context(), claimsKey, claims))
+	return newTestServer(Options{Store: database, Recommendations: recommendationservice.New(database, nil, slog.Default())}), user
 }
 
 func TestRecommendationEndpointReadsOnlyLocalCatalog(t *testing.T) {
@@ -41,7 +34,7 @@ func TestRecommendationEndpointReadsOnlyLocalCatalog(t *testing.T) {
 		{CatalogKey: store.CatalogKey{MediaType: "movie", TMDBID: 1}, Payload: []byte(`{"id":1,"title":"Seed"}`), Features: features, Title: "Seed"},
 		{CatalogKey: store.CatalogKey{MediaType: "movie", TMDBID: 2}, Payload: []byte(`{"id":2,"title":"Candidate"}`), Features: features, Title: "Candidate"},
 	} {
-		if err := server.Store.PutCatalogMedia(context.Background(), media); err != nil {
+		if err := server.Store.PutCompleteMedia(context.Background(), store.CompleteMedia{Catalog: media, Genres: []store.Genre{{ID: 12}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -49,7 +42,7 @@ func TestRecommendationEndpointReadsOnlyLocalCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	response := httptest.NewRecorder()
-	server.recommendations(response, recommendationRequest(http.MethodGet, "/api/v1/recommendations?kind=movie", user))
+	server.recommendations(response, as(user, httptest.NewRequest(http.MethodGet, "/api/v1/recommendations?kind=movie", nil)))
 	if response.Code != http.StatusOK {
 		t.Fatalf("unexpected status %d: %s", response.Code, response.Body.String())
 	}
@@ -66,12 +59,12 @@ func TestRecommendationEndpointReadsOnlyLocalCatalog(t *testing.T) {
 func TestAdminCanStartAndObserveRecommendationCatalogRun(t *testing.T) {
 	server, user := recommendationServer(t)
 	response := httptest.NewRecorder()
-	server.runRecommendationCatalog(response, recommendationRequest(http.MethodPost, "/api/v1/admin/recommendations/catalog/run", user))
+	server.runRecommendationCatalog(response, as(user, httptest.NewRequest(http.MethodPost, "/api/v1/admin/recommendations/catalog/run", nil)))
 	if response.Code != http.StatusAccepted {
 		t.Fatalf("unexpected run status %d: %s", response.Code, response.Body.String())
 	}
 	response = httptest.NewRecorder()
-	server.recommendationCatalogStatus(response, recommendationRequest(http.MethodGet, "/api/v1/admin/recommendations/catalog", user))
+	server.recommendationCatalogStatus(response, as(user, httptest.NewRequest(http.MethodGet, "/api/v1/admin/recommendations/catalog", nil)))
 	if response.Code != http.StatusOK {
 		t.Fatalf("unexpected status response %d: %s", response.Code, response.Body.String())
 	}

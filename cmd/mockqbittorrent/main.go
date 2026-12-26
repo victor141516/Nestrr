@@ -60,7 +60,7 @@ func mockState(w http.ResponseWriter, r *http.Request) {
 		current.Progress = update.Progress
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(current)
+	_ = json.NewEncoder(w).Encode(&current)
 }
 
 func login(w http.ResponseWriter, r *http.Request) {
