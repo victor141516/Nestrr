@@ -109,6 +109,8 @@ export function createPlaybackHost(options: {
     if (known?.subtitlesEnabled) params.set("subtitlesEnabled", "true");
     params.set("contentId", mediaKey(kind, item.id));
     if (kind === "episode") {
+      params.set("season", String(item.season_number));
+      params.set("episode", String(item.episode_number));
       const { hasNext, hasPrevious } = episodeNavigationCapabilities(
         catalog.seasons.value,
         item,

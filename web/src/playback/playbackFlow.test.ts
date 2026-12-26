@@ -181,6 +181,8 @@ describe("playback", () => {
     const { backend } = await openEpisode();
     expect(playerParams()!.get("contentId")).toBe("episode:711");
     expect(playerParams()!.get("title")).toBe("Saga");
+    expect(playerParams()!.get("season")).toBe("1");
+    expect(playerParams()!.get("episode")).toBe("1");
     expect(playerParams()!.get("hasPrevious")).toBe("0");
     expect(playerParams()!.get("hasNext")).toBe("1");
     expect(backend.sent("POST", "/playback/grant")).toHaveLength(1);
