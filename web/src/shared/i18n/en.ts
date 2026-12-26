@@ -172,6 +172,7 @@ export const en = {
   running: "Running",
   returnAdmin: "Return to administrator",
   save: "Saved",
+  saveAction: "Save",
   saveChanges: "Save changes",
   search: "Search",
   searchKeywords: "Search keywords",

@@ -5,9 +5,6 @@
   .continue-row {
     grid-auto-columns: 250px;
   }
-  .server-services {
-    grid-template-columns: repeat(2, 1fr);
-  }
   .admin-add {
     grid-template-columns: 1fr 1fr;
   }
@@ -25,7 +22,7 @@
     width: min(100% - 2rem, 1380px);
   }
   .page {
-    padding-block: 2.2rem 7rem;
+    padding-block: 1.5rem 7rem;
   }
   .app-header {
     height: 62px;
@@ -107,9 +104,6 @@
   .badge {
     font-size: 0.58rem;
   }
-  .search-page h1 {
-    font-size: 2.5rem;
-  }
   .empty-state {
     min-height: 260px;
   }
@@ -135,20 +129,14 @@
   .user-actions {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .user-actions button {
-    display: inline-flex;
     min-height: 48px;
-    align-items: center;
-    justify-content: center;
     gap: 0.35rem;
     padding: 0.55rem 0.6rem;
     font-size: 0.82rem;
-    white-space: nowrap;
-  }
-  .user-actions button span {
-    margin-left: 0;
+    line-height: 1.15;
   }
   .server-services {
     grid-template-columns: 1fr;
@@ -157,43 +145,44 @@
     display: grid;
     gap: 0.5rem;
   }
+  /* The whole artwork on top, and the title over its lower edge. */
   .detail-hero {
+    --artwork: 56.25vw;
     display: block;
-    min-height: 620px;
-    padding: 13rem 1rem 2rem;
-    background-position: 68% center;
+    padding: calc(var(--artwork) - 3rem) 1rem 2rem;
+    background:
+      linear-gradient(
+        0deg,
+        var(--hero) calc(100% - var(--artwork) - 1px),
+        rgba(6, 10, 18, 0.55) calc(100% - var(--artwork) + 5rem),
+        transparent
+      ),
+      var(--backdrop) center top / 100% auto no-repeat var(--hero);
+  }
+  .detail-hero.plain {
+    padding-top: 1.5rem;
   }
   .detail-poster {
     display: none;
   }
-  .detail-copy h1 {
-    font-size: 2.8rem;
-  }
-  .overview {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-line-clamp: 4;
-    -webkit-box-orient: vertical;
-  }
-  .detail-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-  .detail-actions > * {
-    width: 100%;
-  }
+  .detail-actions .play-action,
+  .detail-actions .torrent-search-action,
   .detail-actions .torrent-download-status {
-    grid-column: 1 / -1;
-  }
-  .detail-actions .torrent-search-action {
-    grid-column: 1 / -1;
+    flex: 1 0 100%;
   }
   .detail-body {
     width: calc(100% - 2rem);
-    padding: 2rem 0 7rem;
+    padding: 0.5rem 0 6rem;
   }
   .season-section > details > summary {
-    align-items: flex-start;
+    gap: 0.6rem;
+    padding-inline: 0.9rem;
+  }
+  .state-pill {
+    padding-inline: 0.55rem;
+  }
+  .state-pill.checking span {
+    display: none;
   }
   .episodes article {
     grid-template-columns: 90px minmax(0, 1fr);
@@ -216,11 +205,10 @@
   }
   .episode-actions {
     grid-column: 1/-1;
-    display: grid;
-    grid-template-columns: 1fr auto;
+    justify-content: flex-end;
   }
-  .episode-actions button {
-    min-height: 42px;
+  .episode-watched-action {
+    margin-right: auto;
   }
   .episode-actions .torrent-download-status {
     width: 100%;
@@ -247,7 +235,7 @@
   .torrent-search {
     grid-template-columns: 1fr auto;
   }
-  .torrent-search .search-input {
+  .torrent-search > * {
     grid-column: 1/-1;
   }
   .filters {
@@ -286,4 +274,3 @@
     width: 100%;
   }
 }
-

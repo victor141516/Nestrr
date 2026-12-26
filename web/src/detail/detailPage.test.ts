@@ -180,4 +180,102 @@ describe("detail page", () => {
     await new Promise((done) => setTimeout(done, 20));
     expect(backend.sent("GET", "/catalog/tv/7")).toHaveLength(1);
   });
+
+  const dune = {
+    id: 2,
+    title: "Part Two",
+    belongs_to_collection: { id: 9, name: "Dune Collection" },
+  };
+  const saga = {
+    id: 9,
+    name: "Dune Collection",
+    parts: [
+      { id: 3, title: "Part Three" },
+      { id: 2, title: "Part Two", release_date: "2024-02-27" },
+      { id: 1, title: "Part One", release_date: "2021-09-15" },
+    ],
+  };
+  const cards = (view: { container: Element }) =>
+    [...view.container.querySelectorAll(".media-card")].map((card) => [
+      card.querySelector("b")?.textContent,
+      card.getAttribute("aria-current"),
+      card.querySelector(".card-status-indicator")?.getAttribute("title"),
+    ]);
+
+  it("shows the collection of a movie in order, with the movie marked", async () => {
+    fakeBackend({
+      "GET /catalog/movie/2": dune,
+      "GET /progress/movie/2": {},
+      "GET /catalog/collection/9": saga,
+      "GET /availability/stream": (request: BackendRequest) =>
+        availabilityStream(request, (input) =>
+          input.tmdbId === 1 ? playable(input) : {},
+        ),
+    });
+    const { view } = await mountApp("/movie/2");
+    await waitFor(() =>
+      expect(cards(view)).toEqual([
+        ["Part One", null, "Downloaded"],
+        ["Part Two", "page", "Not downloaded"],
+        ["Part Three", null, "Not downloaded"],
+      ]),
+    );
+    expect(
+      screen
+        .getByRole("link", { name: "Dune Collection" })
+        .getAttribute("href"),
+    ).toContain("/collection/9");
+  });
+
+  it("still links to the collection when its movies cannot be loaded", async () => {
+    fakeBackend({
+      "GET /catalog/movie/2": dune,
+      "GET /progress/movie/2": {},
+      "GET /catalog/collection/9": () => failure(502, "TMDB is down"),
+    });
+    const { view } = await mountApp("/movie/2");
+    await screen.findByRole("link", { name: "Dune Collection" });
+    await waitFor(() =>
+      expect(view.container.querySelector(".collection-rail")).toBeNull(),
+    );
+    expect(screen.queryByText("TMDB is down")).toBeNull();
+  });
+
+  it("tells which movies of a collection are downloaded", async () => {
+    fakeBackend({
+      "GET /catalog/collection/9": saga,
+      "GET /availability/stream": (request: BackendRequest) =>
+        availabilityStream(request, (input) =>
+          input.tmdbId === 1 ? playable(input) : {},
+        ),
+    });
+    const { view } = await mountApp("/collection/9");
+    await waitFor(() =>
+      expect(cards(view)[0]).toEqual(["Part One", null, "Downloaded"]),
+    );
+    expect(view.container.querySelector(".eyebrow")?.textContent).toContain(
+      "2021–2024",
+    );
+  });
+
+  it("waits to know whether a movie is playable before showing its collection", async () => {
+    const check = deferred<void>();
+    const backend = fakeBackend({
+      "GET /catalog/movie/2": dune,
+      "GET /progress/movie/2": {},
+      "GET /catalog/collection/9": saga,
+      "POST /availability/check": async () => {
+        await check.promise;
+        return { items: [] };
+      },
+    });
+    const { view } = await mountApp("/movie/2");
+    await waitFor(() =>
+      expect(backend.sent("GET", "/catalog/collection/9")).toHaveLength(1),
+    );
+    await new Promise((done) => setTimeout(done, 20));
+    expect(cards(view)).toHaveLength(0);
+    check.resolve();
+    await waitFor(() => expect(cards(view)).toHaveLength(3));
+  });
 });

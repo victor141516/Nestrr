@@ -1,12 +1,7 @@
 <script setup lang="ts">
-import {
-  computed,
-  onBeforeUnmount,
-  onMounted,
-  shallowRef,
-  useTemplateRef,
-} from "vue";
+import { computed, shallowRef, useTemplateRef } from "vue";
 import AppIcon from "../shared/ui/AppIcon.vue";
+import { useDismissibleDetails } from "../shared/ui/useDismissibleDetails";
 import MediaMetadataGroup from "./MediaMetadataGroup.vue";
 import type { MediaMetadataItem } from "./mediaMetadata";
 
@@ -24,7 +19,6 @@ const collator = new Intl.Collator(undefined, {
 });
 const query = shallowRef("");
 const root = useTemplateRef<HTMLDetailsElement>("root");
-const summary = useTemplateRef<HTMLElement>("summary");
 const visibleItems = computed(() => {
   const normalized = query.value.trim().toLocaleLowerCase();
   const matches = normalized
@@ -37,37 +31,8 @@ const visibleItems = computed(() => {
   );
 });
 
-function close({ restoreFocus = false } = {}) {
-  if (!root.value?.open) return;
-  root.value.open = false;
+useDismissibleDetails(root, () => {
   query.value = "";
-  if (restoreFocus) summary.value?.focus();
-}
-
-function onPointerDown(event: PointerEvent) {
-  if (
-    root.value?.open &&
-    event.target instanceof Node &&
-    !root.value.contains(event.target)
-  )
-    close();
-}
-
-function onKeyDown(event: KeyboardEvent) {
-  if (event.key === "Escape" && root.value?.open) {
-    event.preventDefault();
-    close({ restoreFocus: true });
-  }
-}
-
-onMounted(() => {
-  document.addEventListener("pointerdown", onPointerDown);
-  document.addEventListener("keydown", onKeyDown);
-});
-
-onBeforeUnmount(() => {
-  document.removeEventListener("pointerdown", onPointerDown);
-  document.removeEventListener("keydown", onKeyDown);
 });
 </script>
 
@@ -79,7 +44,7 @@ onBeforeUnmount(() => {
     :items="items"
   />
   <details v-else ref="root" class="detail-keywords-menu">
-    <summary ref="summary" :aria-label="label">
+    <summary :aria-label="label">
       <AppIcon name="sparkles" :size="15" />
       <span>{{ label }}</span>
       <small>{{ items.length }}</small>
@@ -113,16 +78,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  clip-path: inset(50%);
-}
-
 .detail-keywords-menu {
   position: relative;
   z-index: 5;
@@ -172,7 +127,7 @@ onBeforeUnmount(() => {
 .detail-keywords-popover {
   position: absolute;
   top: calc(100% + 0.45rem);
-  left: 0;
+  right: 0;
   width: min(300px, calc(100vw - 2rem));
   padding: 0.42rem;
   border: 1px solid var(--line);

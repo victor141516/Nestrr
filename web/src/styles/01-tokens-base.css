@@ -63,7 +63,8 @@ body {
 }
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
 }
 button,
@@ -74,6 +75,10 @@ select {
   min-height: 44px;
 }
 button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--control-2);
@@ -91,6 +96,7 @@ button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 select:focus-visible,
+textarea:focus-visible,
 summary:focus-visible,
 [tabindex]:focus-visible {
   outline: 2px solid var(--coral);
@@ -113,13 +119,13 @@ h3,
   font-family: "Manrope", system-ui, sans-serif;
 }
 h1 {
-  font-size: clamp(2.1rem, 5vw, 4.8rem);
-  letter-spacing: -0.055em;
-  line-height: 1.02;
+  font-size: clamp(1.75rem, 3vw, 2.6rem);
+  letter-spacing: -0.03em;
+  line-height: 1.08;
 }
 h2 {
-  font-size: clamp(1.35rem, 2.4vw, 2rem);
-  letter-spacing: -0.035em;
+  font-size: clamp(1.25rem, 2vw, 1.6rem);
+  letter-spacing: -0.02em;
 }
 small {
   color: var(--muted);
@@ -132,7 +138,8 @@ label {
   font-weight: 700;
 }
 input,
-select {
+select,
+textarea {
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -140,7 +147,8 @@ select {
   color: var(--text);
   padding: 0.78rem 0.9rem;
 }
-input::placeholder {
+input::placeholder,
+textarea::placeholder {
   color: var(--placeholder);
 }
 .primary {
@@ -152,6 +160,13 @@ input::placeholder {
 .primary:hover:not(:disabled) {
   border-color: var(--coral-2);
   background: var(--coral-2);
+}
+.primary:disabled {
+  border-color: var(--line);
+  background: var(--control-2);
+  color: var(--muted);
+  box-shadow: none;
+  opacity: 1;
 }
 .full {
   width: 100%;
@@ -176,4 +191,13 @@ input::placeholder {
   font-weight: 800;
   letter-spacing: 0.18em;
   text-transform: uppercase;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
 }

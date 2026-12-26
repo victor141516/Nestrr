@@ -11,6 +11,12 @@ import "./television.css";
 const selector =
   'a[href],button,input:not([type="hidden"]),select,textarea,summary,[tabindex="0"]';
 
+/** Browsers still give a size to what a closed <details> hides. */
+function inClosedMenu(el: HTMLElement): boolean {
+  const menu = el.parentElement?.closest("details:not([open])");
+  return Boolean(menu && !menu.querySelector("summary")?.contains(el));
+}
+
 function focusable(el: HTMLElement): boolean {
   const rect = el.getBoundingClientRect();
   return (
@@ -18,7 +24,8 @@ function focusable(el: HTMLElement): boolean {
     rect.height > 0 &&
     getComputedStyle(el).visibility !== "hidden" &&
     !el.matches(':disabled,[aria-disabled="true"]') &&
-    !el.closest('[inert],[aria-hidden="true"]')
+    !el.closest('[inert],[aria-hidden="true"]') &&
+    !inClosedMenu(el)
   );
 }
 

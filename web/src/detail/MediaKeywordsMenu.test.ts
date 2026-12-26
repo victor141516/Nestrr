@@ -63,6 +63,7 @@ describe("MediaKeywordsMenu", () => {
     });
 
     await fireEvent.click(screen.getByText("Keywords"));
+    await new Promise((done) => setTimeout(done)); // browsers announce it later
     const search = screen.getByRole("searchbox", { name: "Search keywords" });
     await fireEvent.update(search, "space");
 

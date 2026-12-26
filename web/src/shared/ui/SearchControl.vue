@@ -23,8 +23,8 @@ function onFocusOut(event: FocusEvent) {
       <AppIcon name="search" />
       <input v-model="model" :placeholder="placeholder" />
     </div>
-    <button class="primary" :disabled="!model.trim()">
-      <AppIcon name="search" />{{ actionLabel }}
+    <button class="primary" :disabled="!model.trim()" :aria-label="actionLabel">
+      <AppIcon name="search" /><span>{{ actionLabel }}</span>
     </button>
   </form>
 </template>
@@ -86,7 +86,16 @@ function onFocusOut(event: FocusEvent) {
 
 @media (max-width: 760px) {
   .search-control {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    gap: 0.6rem;
+  }
+
+  .search-control > button {
+    padding: 0;
+  }
+
+  .search-control > button > span {
+    display: none;
   }
 }
 </style>

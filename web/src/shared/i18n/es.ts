@@ -176,6 +176,7 @@ export const es: Record<keyof typeof en, string> = {
   running: "En curso",
   returnAdmin: "Volver al administrador",
   save: "Guardado",
+  saveAction: "Guardar",
   saveChanges: "Guardar cambios",
   search: "Buscar",
   searchKeywords: "Buscar palabras clave",

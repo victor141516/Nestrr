@@ -24,8 +24,8 @@ const { close, edit, save } = injectRequired(listEditorKey);
       >
         <AppIcon name="x" />
       </button>
-      <span :class="['dialog-icon', { danger: edit.mode === 'delete' }]"
-        ><AppIcon :name="edit.mode === 'delete' ? 'trash' : 'list'"
+      <span v-if="edit.mode === 'delete'" class="dialog-icon danger"
+        ><AppIcon name="trash"
       /></span>
       <h2 id="list-editor-title">
         {{
@@ -51,7 +51,7 @@ const { close, edit, save } = injectRequired(listEditorKey);
           :class="edit.mode === 'delete' ? 'danger' : 'primary'"
           :disabled="edit.mode !== 'delete' && !edit.name.trim()"
         >
-          {{ edit.mode === "delete" ? t("delete") : t("save") }}
+          {{ edit.mode === "delete" ? t("delete") : t("saveAction") }}
         </button>
       </div>
     </form>

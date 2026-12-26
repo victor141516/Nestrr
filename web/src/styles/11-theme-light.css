@@ -53,7 +53,6 @@ html[data-theme="light"] .confirm-dialog,
 html[data-theme="light"] .tracker-select-menu,
 html[data-theme="light"] .torrent-send-popover,
 html[data-theme="light"] .country-select-menu,
-html[data-theme="light"] .custom-list-menu > div,
 html[data-theme="light"] .active-filter-bar {
   background: var(--floating);
   box-shadow: var(--shadow);
@@ -109,9 +108,6 @@ html[data-theme="light"] .torrent-organization-pending {
 html[data-theme="light"] .server-services > div,
 html[data-theme="light"] .torrent-filters,
 html[data-theme="light"] .torrent-results article,
-html[data-theme="light"] .download-menu summary,
-html[data-theme="light"] .download-menu :is(a, button),
-html[data-theme="light"] .custom-list-menu > div,
 html[data-theme="light"] .torrent-send-popover button:hover {
   background: var(--panel-2);
   color: var(--text);
@@ -147,13 +143,17 @@ html[data-theme="light"] .filter-trigger.active {
 html[data-theme="light"] .list-overview-card {
   background: linear-gradient(145deg, var(--panel), var(--panel-2));
 }
+html[data-theme="light"] .list-overview-card.new {
+  background: transparent;
+}
 html[data-theme="light"] .list-overview-card:hover {
   border-color: #aab5c4;
 }
 html[data-theme="light"] .list-row-action,
-html[data-theme="light"] .title-list-actions > button,
-html[data-theme="light"] .custom-list-menu > summary,
-html[data-theme="light"] .metadata-refresh {
+html[data-theme="light"]
+  .list-row-actions
+  .popover-menu
+  > summary:not(.active) {
   background: rgba(255, 255, 255, 0.88);
   color: var(--text-secondary);
 }
@@ -214,4 +214,3 @@ html[data-theme="light"] .impersonation {
     justify-content: flex-start;
   }
 }
-

@@ -6,8 +6,10 @@ import TorrentDownloadProgress from "../availability/torrents/TorrentDownloadPro
 import { torrentsKey } from "../availability/torrents/torrentActions";
 import { exploreQuery } from "../explore/discoverState";
 import { createMovieFilters } from "../explore/movieFilters";
+import CustomListMenu from "../lists/CustomListMenu.vue";
 import { listEditorKey } from "../lists/listEditor";
 import { listsKey } from "../lists/listsStore";
+import type { MediaList } from "../lists/mediaLists";
 import { mediaKey, mediaTitle, mediaYear } from "../media/media";
 import { playbackKey } from "../playback/playbackHost";
 import type { Playable } from "../playback/playbackRoute";
@@ -17,6 +19,7 @@ import { formatSeconds } from "../shared/format";
 import { t } from "../shared/i18n";
 import { injectRequired } from "../shared/inject";
 import AppIcon from "../shared/ui/AppIcon.vue";
+import PopoverMenu from "../shared/ui/PopoverMenu.vue";
 import { detailKey } from "./detailStore";
 import type { MovieCreditPerson } from "./mediaCredits";
 import type { MediaDetail } from "./mediaDetail";
@@ -36,6 +39,7 @@ const {
   credits,
   currentAvailability,
   currentProgress,
+  parts,
   keywords: detailKeywords,
   kind,
   refresh,
@@ -69,6 +73,25 @@ const availabilityFact = computed(() => {
   return currentAvailability.value?.available
     ? ({ state: "available", icon: "checked", label: "downloaded" } as const)
     : ({ state: "remote", icon: "download", label: "unavailable" } as const);
+});
+const canPlay = computed(() =>
+  Boolean(
+    movie.value &&
+    integrations.plarr?.healthy &&
+    currentAvailability.value?.playerUrl,
+  ),
+);
+const canSearch = computed(
+  () =>
+    integrations.jackett?.healthy &&
+    integrations.qbittorrent?.healthy &&
+    !currentAvailability.value?.available,
+);
+/** A collection goes from its first movie to its last. */
+const years = computed(() => {
+  if (kind.value !== "collection") return mediaYear(props.detail);
+  const known = (parts.value || []).map(mediaYear).filter(Boolean);
+  return [...new Set([known[0], known.at(-1)])].filter(Boolean).join("–");
 });
 const playLabel = computed(() =>
   t(currentProgress.value?.resumeSeconds ? "resume" : "play"),
@@ -107,6 +130,8 @@ function personExploreRoute(
   return { path: "/", query: exploreQuery("movie", "", filters) };
 }
 
+/** Undefined is the file as it is. */
+const downloadQualities = [undefined, "1080p", "720p", "480p", "360p", "240p"];
 const systemLists = [
   { key: "favorites", icon: "heart", label: "favorites" },
   { key: "watch-later", icon: "bookmark", label: "watchLater" },
@@ -115,38 +140,43 @@ const systemLists = [
 const systemKeys = computed(() =>
   lists.systemKeysFor(kind.value, props.detail.id),
 );
-const customLists = computed(() =>
-  lists.lists.value.filter((list) => !list.systemKey),
-);
-const isListed = (listId: number) =>
-  Boolean(lists.membershipIn(listId, kind.value, props.detail.id));
+const isListed = (list: MediaList) =>
+  Boolean(lists.membershipIn(list.id, kind.value, props.detail.id));
 </script>
 
 <template>
   <div
-    class="detail-hero"
+    :class="['detail-hero', { plain: !detail.backdrop_path }]"
     :style="{
-      backgroundImage: `linear-gradient(90deg,#060a12 2%,rgba(6,10,18,.86) 52%,rgba(6,10,18,.2)),linear-gradient(0deg,#060a12 0%,transparent 35%),url(${artwork(detail.backdrop_path, 'original')})`,
+      '--backdrop': detail.backdrop_path
+        ? `url('${artwork(detail.backdrop_path, 'original')}')`
+        : 'none',
     }"
   >
-    <p class="eyebrow">
-      {{
-        kind === "movie"
-          ? t("movie")
-          : kind === "tv"
-            ? t("show")
-            : t("collection")
-      }}
-      · {{ mediaYear(detail) }}
-    </p>
     <img class="detail-poster" :src="artwork(detail.poster_path)" alt="" />
     <div class="detail-copy">
-      <h1>{{ mediaTitle(detail) }}</h1>
-      <div class="facts">
-        <span
-          v-if="titleKind"
-          :class="['availability-fact', availabilityFact.state]"
+      <div class="detail-kind">
+        <p class="eyebrow">
+          {{
+            kind === "movie"
+              ? t("movie")
+              : kind === "tv"
+                ? t("show")
+                : t("collection")
+          }}<template v-if="years"> · {{ years }}</template>
+        </p>
+        <button
+          class="metadata-refresh"
+          :aria-label="t('refresh')"
+          :title="t('refresh')"
+          @click="refresh"
         >
+          <AppIcon name="refresh" />
+        </button>
+      </div>
+      <h1>{{ mediaTitle(detail) }}</h1>
+      <div v-if="titleKind" class="facts">
+        <span :class="['availability-fact', availabilityFact.state]">
           <AppIcon :name="availabilityFact.icon" :size="15" />
           {{ t(availabilityFact.label) }}
         </span>
@@ -170,6 +200,84 @@ const isListed = (listId: number) =>
           }}</span
         >
       </div>
+      <div v-if="titleKind" class="actions detail-actions">
+        <TorrentDownloadProgress
+          v-if="torrent"
+          :torrent="torrent"
+          :forcing="torrents.forcing[mediaKey(titleKind, detail.id)]"
+          @force-start="torrents.force(detail, titleKind)"
+        />
+        <template v-else>
+          <template v-if="movie && canPlay">
+            <button
+              class="primary play-action"
+              data-tv-play
+              @click="playback.play(movie)"
+            >
+              <AppIcon name="play" />{{ playLabel }}
+            </button>
+            <button
+              class="icon-action"
+              :aria-label="t('watchParty')"
+              :title="t('watchParty')"
+              @click="playback.createWatchParty(movie)"
+            >
+              <AppIcon name="users" />
+            </button>
+            <PopoverMenu
+              v-if="currentAvailability?.originalDownloadUrl"
+              class="download-menu icon-action"
+              :label="t('download')"
+            >
+              <template #trigger><AppIcon name="downloadFile" /></template>
+              <template #default="{ close }">
+                <button
+                  v-for="resolution in downloadQualities"
+                  :key="resolution"
+                  @click="
+                    close({ restoreFocus: true });
+                    playback.download(movie, resolution);
+                  "
+                >
+                  {{ resolution ? `${resolution} MP4` : t("originalQuality") }}
+                </button>
+              </template>
+            </PopoverMenu>
+          </template>
+          <button
+            v-if="canSearch"
+            class="primary torrent-search-action"
+            @click="torrents.openSearch(detail, titleKind)"
+          >
+            <AppIcon name="search" />{{ t("searchTorrent") }}
+          </button>
+        </template>
+        <div class="title-list-actions" :aria-label="t('listActions')">
+          <button
+            v-for="entry in systemLists"
+            :key="entry.key"
+            :class="{ active: systemKeys.includes(entry.key) }"
+            :aria-label="t(entry.label)"
+            :aria-pressed="systemKeys.includes(entry.key)"
+            :title="t(entry.label)"
+            @click="lists.toggleSystem(entry.key, detail, titleKind)"
+          >
+            <AppIcon :name="entry.icon" /><span>{{ t(entry.label) }}</span>
+          </button>
+          <CustomListMenu
+            :lists="lists.lists.value"
+            :is-listed="isListed"
+            @toggle="lists.toggle($event, detail, titleKind)"
+            @create="listEditor.create"
+          />
+        </div>
+      </div>
+      <p
+        v-if="!integrations.plarr?.healthy && currentAvailability?.available"
+        class="inline-message warning"
+      >
+        <AppIcon name="alert" />{{ t("plarrUnavailable") }}
+      </p>
       <div
         v-if="
           genres.length ||
@@ -207,17 +315,7 @@ const isListed = (listId: number) =>
           :no-results-label="t('noResults')"
         />
       </div>
-      <div class="overview-wrap">
-        <p class="overview">{{ detail.overview }}</p>
-        <button
-          class="metadata-refresh"
-          :aria-label="t('refresh')"
-          :title="t('refresh')"
-          @click="refresh"
-        >
-          <AppIcon name="refresh" />
-        </button>
-      </div>
+      <p v-if="detail.overview" class="overview">{{ detail.overview }}</p>
       <MovieCredits
         v-if="kind === 'movie'"
         :directors="credits.directors"
@@ -227,120 +325,6 @@ const isListed = (listId: number) =>
         :director-to="(person) => personExploreRoute(person, 'directors')"
         :cast-to="(person) => personExploreRoute(person, 'cast')"
       />
-      <div
-        v-if="titleKind"
-        class="title-list-actions"
-        :aria-label="t('listActions')"
-      >
-        <button
-          v-for="entry in systemLists"
-          :key="entry.key"
-          :class="{ active: systemKeys.includes(entry.key) }"
-          :aria-pressed="systemKeys.includes(entry.key)"
-          :title="t(entry.label)"
-          @click="lists.toggleSystem(entry.key, detail, titleKind)"
-        >
-          <AppIcon :name="entry.icon" /><span>{{ t(entry.label) }}</span>
-        </button>
-        <details class="custom-list-menu">
-          <summary :title="t('customLists')">
-            <AppIcon name="list" /><span>{{ t("customLists") }}</span>
-          </summary>
-          <div>
-            <button
-              v-for="list in customLists"
-              :key="list.id"
-              :class="{ selected: isListed(list.id) }"
-              @click="lists.toggle(list, detail, titleKind)"
-            >
-              <AppIcon :name="isListed(list.id) ? 'check' : 'plus'" />
-              {{ list.name }}
-            </button>
-            <button class="create-inline-list" @click="listEditor.create">
-              <AppIcon name="plus" />{{ t("newList") }}
-            </button>
-          </div>
-        </details>
-      </div>
-      <div class="actions detail-actions">
-        <TorrentDownloadProgress
-          v-if="torrent && titleKind"
-          :torrent="torrent"
-          :forcing="torrents.forcing[mediaKey(titleKind, detail.id)]"
-          @force-start="torrents.force(detail, titleKind)"
-        />
-        <template v-else>
-          <button
-            v-if="
-              movie &&
-              integrations.plarr?.healthy &&
-              currentAvailability?.playerUrl
-            "
-            class="primary icon-action"
-            data-tv-play
-            :aria-label="playLabel"
-            :title="playLabel"
-            @click="playback.play(movie)"
-          >
-            <AppIcon name="play" />
-          </button>
-          <button
-            v-if="
-              movie &&
-              integrations.plarr?.healthy &&
-              currentAvailability?.playerUrl
-            "
-            class="secondary icon-action"
-            :aria-label="t('watchParty')"
-            :title="t('watchParty')"
-            @click="playback.createWatchParty(movie)"
-          >
-            <AppIcon name="users" />
-          </button>
-          <details
-            v-if="
-              movie &&
-              integrations.plarr?.healthy &&
-              currentAvailability?.originalDownloadUrl
-            "
-            class="download-menu icon-action"
-          >
-            <summary :aria-label="t('download')" :title="t('download')">
-              <AppIcon name="downloadFile" />
-            </summary>
-            <button @click="playback.download(movie)">
-              {{ t("originalQuality") }}
-            </button>
-            <button
-              v-for="resolution in ['1080p', '720p', '480p', '360p', '240p']"
-              :key="resolution"
-              @click="playback.download(movie, resolution)"
-            >
-              {{ resolution }} MP4
-            </button>
-          </details>
-          <button
-            v-if="
-              titleKind &&
-              integrations.jackett?.healthy &&
-              integrations.qbittorrent?.healthy &&
-              !currentAvailability?.available
-            "
-            class="torrent-search-action"
-            :aria-label="t('searchTorrent')"
-            :title="t('searchTorrent')"
-            @click="torrents.openSearch(detail, titleKind)"
-          >
-            <AppIcon name="search" /><span>{{ t("searchTorrent") }}</span>
-          </button>
-        </template>
-      </div>
-      <p
-        v-if="!integrations.plarr?.healthy && currentAvailability?.available"
-        class="inline-message warning"
-      >
-        <AppIcon name="alert" />{{ t("plarrUnavailable") }}
-      </p>
     </div>
   </div>
 </template>
@@ -348,16 +332,8 @@ const isListed = (listId: number) =>
 <style scoped>
 .detail-metadata {
   display: flex;
-  max-width: 800px;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin: -0.35rem 0 1.2rem;
-}
-
-@media (max-width: 760px) {
-  .detail-metadata {
-    flex-direction: column;
-    align-items: flex-start;
-  }
+  margin: 0 0 1rem;
 }
 </style>

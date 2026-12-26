@@ -4,6 +4,7 @@ import { artwork } from "../shared/api/artwork";
 import { session } from "../shared/api/session";
 import { t } from "../shared/i18n";
 import AppIcon from "../shared/ui/AppIcon.vue";
+import CustomListMenu from "./CustomListMenu.vue";
 import { listName } from "./listsStore";
 import type { ListMembership, MediaList, MediaListItem } from "./mediaLists";
 
@@ -25,9 +26,7 @@ const emit = defineEmits<{
 const systemLists = computed(() =>
   props.lists.filter((list) => Boolean(list.systemKey)),
 );
-const customLists = computed(() =>
-  props.lists.filter((list) => !list.systemKey),
-);
+const year = computed(() => props.item.releaseDate?.slice(0, 4));
 const addedDate = computed(() => {
   if (!props.item.addedAt) return "";
   const date = new Date(props.item.addedAt);
@@ -67,6 +66,14 @@ function listed(list: MediaList) {
       >
         {{ item.title }}
       </RouterLink>
+      <small v-if="year || item.voteAverage" class="list-row-facts">
+        <span v-if="year">{{ year }}</span>
+        <span v-if="item.voteAverage" class="card-rating card-rating-tmdb"
+          ><AppIcon name="star" :size="13" />{{
+            item.voteAverage.toFixed(1)
+          }}</span
+        >
+      </small>
       <p v-if="item.overview">{{ item.overview }}</p>
       <small v-if="addedDate" class="list-row-date">
         <AppIcon name="clock" :size="15" />{{ t("dateAdded") }} ·
@@ -89,34 +96,13 @@ function listed(list: MediaList) {
         <AppIcon :name="list.icon" />
       </button>
 
-      <details class="custom-list-menu list-row-custom-menu">
-        <summary
-          :class="{ active: customLists.some((list) => listed(list)) }"
-          :title="t('customLists')"
-          :aria-label="t('customLists')"
-        >
-          <AppIcon name="list" />
-        </summary>
-        <div>
-          <button
-            v-for="list in customLists"
-            :key="list.id"
-            type="button"
-            :class="{ selected: listed(list) }"
-            :disabled="busyListId === list.id"
-            @click="emit('toggle-list', list)"
-          >
-            <AppIcon :name="listed(list) ? 'check' : 'plus'" />{{ list.name }}
-          </button>
-          <button
-            class="create-inline-list"
-            type="button"
-            @click="emit('new-list')"
-          >
-            <AppIcon name="plus" />{{ t("newList") }}
-          </button>
-        </div>
-      </details>
+      <CustomListMenu
+        :lists="lists"
+        :is-listed="listed"
+        :busy-list-id="busyListId"
+        @toggle="emit('toggle-list', $event)"
+        @create="emit('new-list')"
+      />
     </div>
   </article>
 </template>

@@ -123,19 +123,13 @@ const emit = defineEmits<{
 }
 @media (max-width: 760px) {
   .explore-toolbar {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: repeat(12, minmax(0, 1fr));
     grid-template-areas:
-      "search search"
-      "type type"
-      "filters sort"
-      "downloaded downloaded"
-      "panel panel";
-  }
-}
-@media (max-width: 420px) {
-  .explore-toolbar {
-    grid-template-columns: 1fr;
-    grid-template-areas: "search" "type" "filters" "sort" "downloaded" "panel";
+      "search search search search search search search search search search search search"
+      "type type type type type type type type filters filters filters filters"
+      "sort sort sort sort sort sort downloaded downloaded downloaded downloaded downloaded downloaded"
+      "panel panel panel panel panel panel panel panel panel panel panel panel";
+    gap: 0.6rem;
   }
 }
 </style>

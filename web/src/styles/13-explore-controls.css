@@ -2,7 +2,7 @@
 .explore-page {
   --explore-control-height: 44px;
   --explore-control-font-size: 0.84rem;
-  padding-top: 3rem;
+  padding-top: 2.5rem;
 }
 .explore-page .explore-toolbar {
   align-items: stretch;
@@ -106,15 +106,13 @@
   color: #fff;
 }
 .card-status-indicator.remote {
-  background: rgba(30, 42, 57, 0.9);
-  color: #c4cbd4;
+  border-color: transparent;
+  background: rgba(6, 10, 18, 0.55);
+  color: #dbe2ec;
+  box-shadow: none;
+  opacity: 0.75;
 }
 @media (max-width: 760px) {
-  .explore-page .explore-sort-control {
-    min-width: 0;
-  }
-}
-@media (max-width: 340px) {
   .explore-page .explore-sort-control > span {
     position: absolute;
     width: 1px;
@@ -125,6 +123,7 @@
     clip-path: inset(50%);
   }
   .explore-page .explore-sort-control {
+    min-width: 0;
     grid-template-columns: minmax(0, 1fr);
     padding-left: 0.55rem;
   }
@@ -134,4 +133,3 @@
     transition-duration: 0s;
   }
 }
-

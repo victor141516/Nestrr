@@ -38,11 +38,7 @@ const bulkImportOpen = shallowRef(false);
   <PageLoader v-if="listId && !activeList && !error" />
   <section v-else class="content page lists-page">
     <template v-if="!listId">
-      <div class="lists-heading">
-        <button class="primary" @click="editor.create">
-          <AppIcon name="plus" />{{ t("newList") }}
-        </button>
-      </div>
+      <h1 class="sr-only">{{ t("lists") }}</h1>
       <div class="list-overview-grid">
         <RouterLink
           v-for="list in lists"
@@ -59,6 +55,12 @@ const bulkImportOpen = shallowRef(false);
           </div>
           <AppIcon name="chevronRight" />
         </RouterLink>
+        <button class="list-overview-card new" @click="editor.create">
+          <span class="list-overview-icon"
+            ><AppIcon name="plus" :size="25"
+          /></span>
+          <b>{{ t("newList") }}</b>
+        </button>
       </div>
     </template>
     <template v-else-if="activeList">

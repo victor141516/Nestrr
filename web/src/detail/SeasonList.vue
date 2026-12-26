@@ -79,9 +79,10 @@ async function setSeasonWatched(view: SeasonView) {
           <span
             v-if="row.view.loaded"
             :class="['state-pill', row.summary.state]"
+            :title="stateLabel(row)"
           >
             <AppIcon :name="stateIcons[row.summary.state]" :size="15" />
-            {{ stateLabel(row) }}
+            <span>{{ stateLabel(row) }}</span>
           </span>
           <AppIcon name="chevronDown" class="season-chevron" :size="19" />
         </div>

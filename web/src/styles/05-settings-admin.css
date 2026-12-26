@@ -75,12 +75,13 @@
   display: flex;
   gap: 0.4rem;
 }
-.user-actions button span {
-  margin-left: 0.25rem;
+.admin-add :is(input, select, button) {
+  height: 46px;
+  padding-block: 0;
 }
 .server-services {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 0.7rem;
 }
 .server-services > div {
@@ -104,10 +105,9 @@
 .server-facts {
   display: flex;
   gap: 2rem;
-  margin-top: 1rem;
+  margin-block: 1rem;
   color: #aab3bf;
 }
 .server-facts p {
   margin: 0;
 }
-

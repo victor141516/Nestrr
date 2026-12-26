@@ -45,11 +45,16 @@
 }
 .progress-visual > span {
   display: grid;
-  width: 42px;
-  height: 42px;
+  width: 46px;
+  height: 46px;
   place-items: center;
   border-radius: 50%;
   background: rgba(5, 9, 15, 0.78);
+  transition: 0.18s ease;
+}
+.progress-card:is(:hover, :focus-visible) .progress-visual > span {
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 .progress-copy {
   display: flex;
@@ -71,8 +76,8 @@
   margin-top: 0.25rem;
 }
 .continue-section {
-  padding-top: 3rem;
-  padding-bottom: 2rem;
+  padding-top: 2.5rem;
+  padding-bottom: 1.5rem;
 }
 .home-discover.after-continue {
   padding-top: 1rem;
@@ -83,7 +88,7 @@
 .bar {
   overflow: hidden;
   height: 3px;
-  background: #27303d;
+  background: var(--subtle-surface);
 }
 .bar i {
   display: block;
@@ -212,15 +217,23 @@
   padding-left: 0.8rem;
   color: var(--muted);
 }
-.search-input input {
+.search-input > svg {
+  flex: 0 0 auto;
+  margin-left: 0.9rem;
+  color: var(--muted);
+}
+.search-input input,
+.search-input input:focus-visible {
   border: 0;
+  outline: 0;
   background: transparent;
 }
 .checking-line {
   display: flex;
   gap: 0.7rem;
   align-items: center;
-  padding: 3rem;
+  justify-content: center;
+  padding: 3rem 0;
   color: var(--muted);
 }
 .empty-state {

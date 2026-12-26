@@ -22,6 +22,7 @@ function update(event: Event): void {
 .boolean-switch {
   position: relative;
   display: inline-flex;
+  min-width: 0;
   height: 44px;
   align-items: center;
   justify-content: space-between;
@@ -33,6 +34,11 @@ function update(event: Event): void {
   color: var(--muted);
   font-size: 0.84rem;
   white-space: nowrap;
+}
+
+.boolean-switch > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .boolean-switch input {

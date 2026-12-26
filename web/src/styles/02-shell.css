@@ -3,7 +3,7 @@
   margin-inline: auto;
 }
 .page {
-  padding-block: 4rem 7rem;
+  padding-block: 2.5rem 6rem;
 }
 .narrow {
   width: min(760px, calc(100% - 3rem));
@@ -208,4 +208,3 @@
     transform: rotate(360deg);
   }
 }
-

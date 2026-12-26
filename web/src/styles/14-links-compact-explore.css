@@ -108,6 +108,7 @@ summary svg,
   padding: 0.85rem;
 }
 .compact-filter-grid .filter-card legend > svg {
+  box-sizing: content-box;
   padding: 5px;
   border-radius: 8px;
   background: #192939;
@@ -205,16 +206,6 @@ summary svg,
     transform: rotate(360deg);
   }
 }
-.overview-wrap {
-  display: flex;
-  max-width: 800px;
-  align-items: flex-start;
-  gap: 1rem;
-}
-.overview-wrap .overview {
-  flex: 1;
-  margin: 0;
-}
 .metadata-refresh,
 .icon-action,
 .icon-action summary {
@@ -227,9 +218,9 @@ summary svg,
   place-items: center;
 }
 .metadata-refresh {
-  flex: 0 0 auto;
   border-color: transparent;
-  background: rgba(9, 15, 24, 0.55);
+  background: transparent;
+  color: #aab4c1;
 }
 .facts .availability-fact.available {
   color: var(--mint);
@@ -241,17 +232,11 @@ summary svg,
 .facts .availability-fact.remote {
   color: #c4cbd4;
 }
-.detail-actions {
-  margin-top: 1.25rem;
-}
-.download-menu.icon-action {
-  width: 44px;
-}
-.download-menu.icon-action[open] {
-  width: auto;
-}
 .episode-actions .icon-action {
   padding: 0;
+}
+.state-pill {
+  white-space: nowrap;
 }
 .state-pill,
 .episode-title span,
@@ -296,23 +281,11 @@ summary svg,
     grid-template-columns: 1fr;
     max-height: 270px;
   }
-  .explore-page {
-    padding-top: 1.25rem;
-  }
   .badge > span {
     display: none;
   }
-  .overview-wrap {
-    gap: 0.5rem;
-  }
 }
 @media (max-width: 390px) {
-  .detail-copy h1 {
-    font-size: 2.35rem;
-  }
-  .facts span:nth-child(n + 4) {
-    display: none;
-  }
   .media-card > b {
     font-size: 0.86rem;
   }
@@ -334,4 +307,3 @@ summary svg,
     transition-duration: 0.01ms !important;
   }
 }
-

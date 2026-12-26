@@ -77,7 +77,7 @@ defineProps<{
   display: grid;
   max-width: 800px;
   gap: 0.85rem;
-  margin: 1.2rem 0;
+  margin: 1.2rem 0 0;
 }
 
 .movie-directors {
@@ -144,8 +144,8 @@ defineProps<{
 
 .movie-cast-list {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 0.65rem;
+  grid-template-columns: repeat(6, minmax(0, 104px));
+  gap: 0.75rem;
 }
 
 .movie-cast-member {

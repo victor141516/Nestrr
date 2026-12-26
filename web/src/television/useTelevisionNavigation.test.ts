@@ -39,6 +39,7 @@ async function mountPage() {
       },
       template: `
         <a href="#/">Home</a>
+        <details><summary>Menu</summary><button>Hidden</button></details>
         <aside><i v-for="n in notices" :key="n" /></aside>
         <main class="main-view">
           <a v-for="card in cards" :key="card" class="media-card"
@@ -77,5 +78,22 @@ describe("television focus", () => {
     await nextTick();
     await settled();
     expect(measured).not.toHaveBeenCalled();
+  });
+
+  it("does not go into a closed menu", async () => {
+    const { measured } = await mountPage();
+    // Chrome gives a position to what the menu hides.
+    const top: Record<string, number> = { Home: 0, Hidden: 20, Menu: 40 };
+    measured.mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, top[this.textContent ?? ""] ?? 0, 10, 10);
+    });
+    const down = () =>
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+    down();
+    expect(document.activeElement?.textContent).toBe("Menu");
+    document.querySelector("details")!.open = true;
+    document.querySelector("a")!.focus();
+    down();
+    expect(document.activeElement?.textContent).toBe("Hidden");
   });
 });

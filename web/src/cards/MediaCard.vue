@@ -95,6 +95,7 @@ const rottenTomatoesScore = computed(() => {
       <span>{{ mediaYear(m) }}</span>
       <span class="card-ratings">
         <i
+          v-if="m.vote_average"
           class="card-rating card-rating-tmdb"
           :aria-label="`TMDB: ${tmdbScore}`"
           :title="`TMDB: ${tmdbScore}`"

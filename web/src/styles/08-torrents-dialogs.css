@@ -375,8 +375,8 @@
 }
 .torrent-send-popover button {
   width: 100%;
+  justify-content: flex-start;
   border-color: transparent;
-  text-align: left;
   white-space: nowrap;
 }
 .torrent-send-popover button:hover {
@@ -452,4 +452,3 @@
 .mobile-nav {
   display: none;
 }
-

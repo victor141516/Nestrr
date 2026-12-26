@@ -14,7 +14,7 @@ import {
   type LatestRequest,
 } from "../shared/useLatestRequest";
 import { movieCredits, type MovieCredits } from "./mediaCredits";
-import type { MediaDetail } from "./mediaDetail";
+import { collectionParts, type MediaDetail } from "./mediaDetail";
 import type { TMDBNamedItem } from "./mediaMetadata";
 import { initialOpenSeason } from "./seasonState";
 import { useSeasons } from "./useSeasons";
@@ -35,6 +35,11 @@ export function createDetailStore(options: {
   const keywords = shallowRef<TMDBNamedItem[]>([]);
   const credits = shallowRef<MovieCredits>(noCredits);
   const recommendations = shallowRef<MediaSummary[]>([]);
+  /**
+   * The movies of the collection on screen, or of the one that the movie
+   * belongs to. Null while they are on their way.
+   */
+  const parts = shallowRef<MediaSummary[] | null>([]);
   const seasons = useSeasons(availability);
   const requests = useLatestRequest();
 
@@ -102,6 +107,7 @@ export function createDetailStore(options: {
     keywords.value = [];
     credits.value = noCredits;
     recommendations.value = [];
+    parts.value = [];
     detail.value = { ...document, media_type: nextKind };
     seasons.open(
       detail.value,
@@ -118,19 +124,52 @@ export function createDetailStore(options: {
     void creditsRequest?.then((result) => {
       if (latest.isLatest() && result) credits.value = movieCredits(result);
     });
-    if (nextKind !== "collection")
-      void loadAvailabilityAndRecommendations(detail.value, nextKind, latest);
+    if (nextKind === "collection") {
+      showParts(document);
+      return;
+    }
+    const checked = availability
+      .check([mediaInput(detail.value, nextKind)])
+      .catch(() => {});
+    void loadRecommendations(document.id, nextKind, checked, latest);
+    if (document.belongs_to_collection)
+      void loadCollection(
+        `/catalog/collection/${document.belongs_to_collection.id}${query}`,
+        checked,
+        latest,
+      );
   }
 
-  async function loadAvailabilityAndRecommendations(
-    title: MediaDetail,
+  function showParts(collection: MediaDetail | null) {
+    parts.value = collection ? collectionParts(collection) : [];
+    void availability.checkCards(parts.value);
+  }
+
+  // Cards only appear once it is known whether the title can be played: a
+  // remote control goes to whichever of them comes first.
+  async function loadCollection(
+    path: string,
+    checked: Promise<unknown>,
+    latest: LatestRequest,
+  ) {
+    parts.value = null;
+    const [collection] = await Promise.all([
+      api<MediaDetail>(path, { signal: latest.signal }).catch(() => null),
+      checked,
+    ]);
+    if (latest.isLatest()) showParts(collection);
+  }
+
+  async function loadRecommendations(
+    id: number,
     titleKind: TitleKind,
+    checked: Promise<unknown>,
     { isLatest, signal }: LatestRequest,
   ) {
-    await availability.check([mediaInput(title, titleKind)]).catch(() => {});
+    await checked;
     if (!isLatest()) return;
     const result = await api<{ results?: MediaSummary[] }>(
-      `/catalog/${titleKind}/${title.id}/recommendations`,
+      `/catalog/${titleKind}/${id}/recommendations`,
       { signal },
     ).catch(() => null);
     if (!isLatest() || !result) return;
@@ -155,6 +194,7 @@ export function createDetailStore(options: {
     keywords,
     kind,
     load,
+    parts,
     recommendations,
     refresh,
     seasons,

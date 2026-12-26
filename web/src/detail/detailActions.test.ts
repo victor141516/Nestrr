@@ -197,4 +197,31 @@ describe("detail actions", () => {
       backend.requests.filter(({ path }) => path.startsWith("/progress")),
     ).toHaveLength(1);
   });
+
+  it("closes a menu on Escape and on a press outside of it", async () => {
+    fakeBackend({
+      "GET /catalog/movie/1": { id: 1, title: "Alpha" },
+      "GET /progress/movie/1": {},
+    });
+    const { view } = await mountApp("/movie/1");
+    await screen.findByRole("heading", { name: "Alpha" });
+    const menu =
+      view.container.querySelector<HTMLDetailsElement>(".custom-list-menu")!;
+    const open = async () => {
+      const toggled = new Promise((done) =>
+        menu.addEventListener("toggle", done, { once: true }),
+      );
+      menu.open = true;
+      await toggled;
+    };
+    await open();
+    await fireEvent.pointerDown(menu.querySelector("button")!);
+    expect(menu.open).toBe(true);
+    await fireEvent.pointerDown(document.body);
+    expect(menu.open).toBe(false);
+    await open();
+    await fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(menu.open).toBe(false);
+    expect(document.activeElement).toBe(menu.querySelector("summary"));
+  });
 });
