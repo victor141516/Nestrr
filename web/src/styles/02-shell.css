@@ -1,0 +1,230 @@
+.content {
+  width: min(1380px, calc(100% - 3rem));
+  margin-inline: auto;
+}
+.page {
+  padding-block: 4rem 7rem;
+}
+.narrow {
+  width: min(760px, calc(100% - 3rem));
+}
+.page-lede {
+  max-width: 650px;
+  color: #9da7b5;
+  font-size: 1.08rem;
+}
+.app-shell {
+  min-height: 100vh;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--text);
+}
+.brand span {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--coral);
+  color: var(--accent-ink);
+}
+.brand-large {
+  font-size: 1.35rem;
+  font-weight: 800;
+}
+.brand-large span {
+  width: 42px;
+  height: 42px;
+}
+.app-header {
+  position: sticky;
+  z-index: 30;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 1.8rem;
+  height: 72px;
+  padding: 0 max(1.5rem, calc((100vw - 1380px) / 2));
+  border-bottom: 1px solid rgba(75, 88, 105, 0.35);
+  background: var(--header);
+  backdrop-filter: blur(18px);
+}
+.desktop-nav {
+  display: flex;
+  align-self: stretch;
+  gap: 0.15rem;
+}
+.desktop-nav button {
+  position: relative;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #9aa5b4;
+}
+.desktop-nav button.active {
+  color: #fff;
+}
+.desktop-nav button.active:after {
+  position: absolute;
+  right: 0.9rem;
+  bottom: 0;
+  left: 0.9rem;
+  height: 2px;
+  background: var(--coral);
+  content: "";
+}
+.header-spacer {
+  flex: 1;
+}
+.account-wrap {
+  position: relative;
+}
+.avatar {
+  display: grid;
+  width: 44px;
+  padding: 0;
+  place-items: center;
+  border-radius: 50%;
+  border-color: #536174;
+  background: #1b2938;
+}
+.avatar.large {
+  width: 46px;
+  height: 46px;
+  flex: 0 0 auto;
+}
+.user-menu {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 0.7rem);
+  right: 0;
+  width: 290px;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--floating);
+  box-shadow: var(--shadow);
+}
+.service-row {
+  display: flex;
+  gap: 0.7rem;
+  align-items: center;
+  padding: 0.65rem 0;
+  border-top: 1px solid rgba(65, 77, 94, 0.45);
+}
+.service-row div {
+  display: grid;
+  gap: 0.15rem;
+}
+.service-row small {
+  font-size: 0.75rem;
+}
+.service-icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--subtle-surface);
+  color: var(--muted);
+}
+.service-icon.healthy {
+  background: rgba(88, 223, 183, 0.12);
+  color: var(--mint);
+}
+.service-icon.degraded {
+  background: rgba(244, 189, 103, 0.12);
+  color: var(--amber);
+}
+.user-menu {
+  display: grid;
+  gap: 0.25rem;
+  width: 230px;
+}
+.user-menu button {
+  text-align: left;
+  border: 0;
+  background: transparent;
+}
+.menu-identity {
+  display: grid;
+  gap: 0.18rem;
+  padding: 0.4rem 0.65rem 0.8rem;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 0.3rem;
+}
+.impersonation {
+  display: flex;
+  position: relative;
+  z-index: 31;
+  align-items: center;
+  justify-content: center;
+  gap: 1.2rem;
+  padding: 0.45rem 1rem;
+  background: #5c411b;
+  color: #fff2d7;
+  font-size: 0.86rem;
+}
+.impersonation button {
+  min-height: 34px;
+  padding: 0.25rem 0.65rem;
+  border-color: #a47736;
+  background: transparent;
+}
+.global-error {
+  position: relative;
+  z-index: 10;
+  margin: 0;
+  padding: 0.8rem 1.5rem;
+  text-align: center;
+  background: #491e21;
+  color: #ffc2bd;
+}
+.global-error button {
+  min-height: 34px;
+  margin-left: 0.6rem;
+  padding: 0.2rem 0.6rem;
+}
+.page-loader,
+.boot-screen {
+  display: grid;
+  min-height: 55vh;
+  place-items: center;
+  align-content: center;
+  gap: 1rem;
+  color: var(--muted);
+}
+.boot-screen {
+  min-height: 100vh;
+}
+.spinner,
+.mini-spinner {
+  display: inline-block;
+  border: 2px solid #3c4654;
+  border-top-color: var(--coral);
+  border-radius: 50%;
+  animation: spin 0.75s linear infinite;
+}
+.spinner {
+  width: 34px;
+  height: 34px;
+}
+.mini-spinner {
+  width: 16px;
+  height: 16px;
+  margin-right: 0.5rem;
+  vertical-align: -2px;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+

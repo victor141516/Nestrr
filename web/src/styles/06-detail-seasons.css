@@ -1,0 +1,270 @@
+.detail-hero {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 800px);
+  column-gap: 2.4rem;
+  row-gap: 0;
+  align-items: start;
+  min-height: 650px;
+  padding: 7rem max(1.5rem, calc((100vw - 1380px) / 2)) 4rem;
+  background-position: center;
+  background-size: cover;
+}
+.detail-hero > .eyebrow {
+  grid-row: 1;
+  grid-column: 2;
+}
+.detail-poster {
+  grid-row: 2;
+  grid-column: 1;
+  width: 100%;
+  border-radius: 15px;
+  box-shadow: var(--shadow);
+}
+.detail-copy {
+  grid-row: 2;
+  grid-column: 2;
+}
+.detail-copy h1 {
+  margin-bottom: 1rem;
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-bottom: 1.2rem;
+}
+.facts span {
+  padding: 0.25rem 0.52rem;
+  border-radius: 6px;
+  background: rgba(15, 23, 34, 0.78);
+  color: #c4cbd4;
+  font-size: 0.8rem;
+}
+.overview {
+  max-width: 730px;
+  color: #bac2cc;
+  line-height: 1.65;
+}
+.detail-state-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(150px, 230px));
+  gap: 0.7rem;
+  margin: 1.3rem 0;
+}
+.state-card {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: rgba(9, 15, 24, 0.83);
+}
+.state-card small {
+  text-transform: uppercase;
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+}
+.state-card.good b {
+  color: var(--mint);
+}
+.state-card.muted b {
+  color: #a4adba;
+}
+.detail-actions {
+  margin-top: 0.5rem;
+}
+.torrent-search-action {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+}
+.watched-toggle {
+  margin-top: 0.8rem;
+}
+.download-menu {
+  position: relative;
+}
+.download-menu summary {
+  display: flex;
+  align-items: center;
+  padding: 0.65rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #121a25;
+  cursor: pointer;
+  font-weight: 700;
+  list-style: none;
+}
+.download-menu[open] {
+  position: relative;
+}
+.download-menu[open] summary {
+  border-radius: 10px 10px 0 0;
+}
+.download-menu :is(a, button) {
+  display: block;
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  min-height: 36px;
+  padding: 0.5rem 0.8rem;
+  border-top: 0;
+  border-bottom: 0;
+  border-right: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  background: #111a25;
+  color: #dce1e7;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+.download-menu :is(a, button):last-child {
+  border-bottom: 1px solid var(--line);
+  border-radius: 0 0 10px 10px;
+}
+.detail-body {
+  width: min(1180px, calc(100% - 3rem));
+  margin: auto;
+  padding: 3rem 0 7rem;
+}
+.season-section > details {
+  margin-bottom: 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+}
+.season-section > details > summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem 1.2rem;
+  cursor: pointer;
+  list-style: none;
+}
+.season-section summary h3,
+.season-section summary p {
+  margin: 0;
+}
+.season-section summary p {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.season-summary-meta {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+.season-chevron {
+  flex: 0 0 auto;
+  color: var(--muted);
+  transition: transform 160ms ease;
+}
+.season-section > details[open] .season-chevron {
+  transform: rotate(180deg);
+}
+.season-inline-state {
+  display: flex;
+  min-height: 76px;
+  gap: 0.7rem;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+.season-inline-state svg {
+  animation: spin 1s linear infinite;
+}
+.season-inline-state.error svg,
+.season-inline-state.error button svg {
+  animation: none;
+}
+.episodes {
+  border-top: 1px solid var(--line);
+}
+.episodes article {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr) auto;
+  gap: 1rem;
+  align-items: center;
+  padding: 1rem;
+  border-bottom: 1px solid rgba(53, 65, 82, 0.65);
+}
+.episodes article:last-child {
+  border-bottom: 0;
+}
+.episodes img,
+.episode-image-placeholder {
+  width: 160px;
+  aspect-ratio: 16/9;
+  border-radius: 8px;
+  background: var(--image-placeholder);
+}
+.episodes img {
+  object-fit: cover;
+}
+.episode-image-placeholder {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.episode-copy p {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0.55rem 0;
+  color: #9ea8b5;
+  font-size: 0.85rem;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.episode-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.episode-title span,
+.episode-state .yes {
+  color: var(--mint);
+  font-size: 0.72rem;
+}
+.episode-state {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+}
+.episode-state .no {
+  color: #818c9b;
+}
+.episode-progress {
+  display: flex;
+  width: 140px;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+.episode-progress:before {
+  display: none;
+}
+.episode-progress i {
+  display: block;
+  width: 60%;
+  height: 3px;
+  background: var(--coral);
+}
+.episode-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+.collection-card {
+  display: flex;
+  width: min(520px, 100%);
+  justify-content: space-between;
+  border-color: #38536b;
+  background: linear-gradient(135deg, #182c3c, #101923);
+  font-size: 1rem;
+}
+

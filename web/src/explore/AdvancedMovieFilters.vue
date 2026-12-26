@@ -1,0 +1,241 @@
+<script setup lang="ts">
+import { computed, reactive, watch } from "vue";
+import AppIcon from "../shared/ui/AppIcon.vue";
+import CountryMultiSelect from "./CountryMultiSelect.vue";
+import EntityTagInput from "./EntityTagInput.vue";
+import FilterRangeField from "./FilterRangeField.vue";
+import GenreFilterField from "./GenreFilterField.vue";
+import type { CatalogMediaType } from "../media/mediaType";
+import { t } from "../shared/i18n";
+import {
+  cloneMovieFilters,
+  createMovieFilters,
+  normalizeMovieFilters,
+  type FilterOption,
+  type MovieFilters,
+} from "./movieFilters";
+import {
+  productionCountryOptions,
+  type CountryOption,
+} from "./productionCountries";
+
+const props = defineProps<{
+  filters: MovieFilters;
+  genres: FilterOption[];
+  countries: CountryOption[];
+  loading: boolean;
+  mediaType: CatalogMediaType;
+  rottenTomatoesEnabled: boolean;
+}>();
+const emit = defineEmits<{
+  apply: [filters: MovieFilters];
+  reset: [filters: MovieFilters];
+}>();
+const currentYear = new Date().getFullYear();
+const draft = reactive<MovieFilters>(cloneMovieFilters(props.filters));
+watch(
+  () => props.filters,
+  (value) => Object.assign(draft, cloneMovieFilters(value)),
+  { deep: true },
+);
+const countryOptions = computed(() =>
+  productionCountryOptions(props.countries),
+);
+function setIncludedKeywords(value: MovieFilters["includeKeywords"]) {
+  draft.includeKeywords = value;
+  const selected = new Set(value.map((keyword) => keyword.id));
+  draft.excludeKeywords = draft.excludeKeywords.filter(
+    (keyword) => !selected.has(keyword.id),
+  );
+}
+function setExcludedKeywords(value: MovieFilters["excludeKeywords"]) {
+  draft.excludeKeywords = value;
+  const selected = new Set(value.map((keyword) => keyword.id));
+  draft.includeKeywords = draft.includeKeywords.filter(
+    (keyword) => !selected.has(keyword.id),
+  );
+}
+function reset() {
+  const fresh = createMovieFilters();
+  Object.assign(draft, fresh);
+  emit("reset", fresh);
+}
+function apply() {
+  emit("apply", normalizeMovieFilters(draft));
+}
+</script>
+
+<template>
+  <aside class="movie-filter-panel" :aria-label="t('filters')">
+    <div v-if="loading" class="filter-loading" aria-busy="true">
+      <AppIcon class="spin" name="loader" /><span>{{
+        t("loadingFilters")
+      }}</span>
+    </div>
+    <form v-else @submit.prevent="apply">
+      <div
+        :class="[
+          'filter-grid',
+          'compact-filter-grid',
+          { 'has-rotten-tomatoes': rottenTomatoesEnabled },
+        ]"
+      >
+        <FilterRangeField
+          icon="timer"
+          :title="t('releaseYear')"
+          :min-value="draft.yearMin"
+          :max-value="draft.yearMax"
+          :floor="1870"
+          :ceiling="currentYear + 5"
+          :min-label="`${t('releaseYear')} · ${t('minimum')}`"
+          :max-label="`${t('releaseYear')} · ${t('maximum')}`"
+          @update:min-value="draft.yearMin = $event"
+          @update:max-value="draft.yearMax = $event"
+        />
+        <FilterRangeField
+          icon="star"
+          title="TMDB"
+          :min-value="draft.ratingMin"
+          :max-value="draft.ratingMax"
+          :floor="0"
+          :ceiling="10"
+          :step="0.5"
+          :min-label="`${t('rating')} · ${t('minimum')}`"
+          :max-label="`${t('rating')} · ${t('maximum')}`"
+          @update:min-value="draft.ratingMin = $event"
+          @update:max-value="draft.ratingMax = $event"
+        />
+        <FilterRangeField
+          v-if="rottenTomatoesEnabled"
+          icon="tomato"
+          :title="t('rottenTomatoes')"
+          :min-value="draft.rottenTomatoesMin"
+          :max-value="draft.rottenTomatoesMax"
+          :floor="0"
+          :ceiling="100"
+          :min-label="`${t('rottenTomatoes')} · ${t('minimum')}`"
+          :max-label="`${t('rottenTomatoes')} · ${t('maximum')}`"
+          :format-value="(value) => `${value}%`"
+          @update:min-value="draft.rottenTomatoesMin = $event"
+          @update:max-value="draft.rottenTomatoesMax = $event"
+        />
+        <FilterRangeField
+          v-if="mediaType === 'movie'"
+          icon="clock"
+          :title="t('runtime')"
+          :min-value="draft.runtimeMin"
+          :max-value="draft.runtimeMax"
+          :floor="0"
+          :ceiling="600"
+          :step="5"
+          :min-label="`${t('runtime')} · ${t('minimum')}`"
+          :max-label="`${t('runtime')} · ${t('maximum')}`"
+          :format-value="(value) => `${value} ${t('minutes')}`"
+          @update:min-value="draft.runtimeMin = $event"
+          @update:max-value="draft.runtimeMax = $event"
+        />
+        <FilterRangeField
+          icon="shield"
+          :title="t('ageRating')"
+          :min-value="draft.ageMin"
+          :max-value="draft.ageMax"
+          :floor="0"
+          :ceiling="18"
+          :min-label="`${t('ageRating')} · ${t('minimum')}`"
+          :max-label="`${t('ageRating')} · ${t('maximum')}`"
+          :format-value="(value) => `${value} ${t('years')}`"
+          @update:min-value="draft.ageMin = $event"
+          @update:max-value="draft.ageMax = $event"
+        />
+        <fieldset class="filter-card country-card compact-country-card">
+          <legend>
+            <AppIcon name="globe" /><b>{{ t("productionCountry") }}</b>
+          </legend>
+          <CountryMultiSelect
+            v-model="draft.productionCountries"
+            :options="countryOptions"
+          />
+        </fieldset>
+        <GenreFilterField
+          :filters="draft"
+          :genres="genres"
+          @update="Object.assign(draft, $event)"
+        />
+        <fieldset class="filter-card keyword-card compact-keyword-card">
+          <legend>
+            <AppIcon name="sparkles" /><b>{{ t("keywords") }}</b>
+          </legend>
+          <div class="keyword-filter-fields">
+            <EntityTagInput
+              kind="keyword"
+              id="include-keywords"
+              :model-value="draft.includeKeywords"
+              :label="t('includeKeywords')"
+              :placeholder="t('searchKeywords')"
+              @update:model-value="setIncludedKeywords"
+            />
+            <EntityTagInput
+              kind="keyword"
+              id="exclude-keywords"
+              :model-value="draft.excludeKeywords"
+              :label="t('excludeKeywords')"
+              :placeholder="t('searchKeywords')"
+              @update:model-value="setExcludedKeywords"
+            />
+          </div>
+        </fieldset>
+        <fieldset
+          v-if="mediaType === 'movie'"
+          class="filter-card keyword-card compact-keyword-card people-filter-card"
+        >
+          <legend>
+            <AppIcon name="users" /><b>{{ t("people") }}</b>
+          </legend>
+          <div class="keyword-filter-fields">
+            <EntityTagInput
+              kind="person"
+              id="cast"
+              v-model="draft.cast"
+              :label="t('cast')"
+              :placeholder="t('searchPeople')"
+            />
+            <EntityTagInput
+              kind="person"
+              id="directors"
+              v-model="draft.directors"
+              :label="t('directors')"
+              :placeholder="t('searchPeople')"
+            />
+          </div>
+        </fieldset>
+        <fieldset
+          v-if="mediaType === 'movie'"
+          class="filter-card keyword-card compact-keyword-card company-filter-card"
+        >
+          <legend>
+            <AppIcon name="building" /><b>{{ t("productionCompanies") }}</b>
+          </legend>
+          <div class="keyword-filter-fields">
+            <EntityTagInput
+              kind="company"
+              id="companies"
+              v-model="draft.includeCompanies"
+              :label="t('productionCompany')"
+              :placeholder="t('searchCompanies')"
+            />
+          </div>
+        </fieldset>
+      </div>
+      <footer class="filter-actions">
+        <div>
+          <button type="button" @click="reset">
+            <AppIcon name="reset" />{{ t("resetFilters") }}
+          </button>
+          <button class="primary" type="submit">
+            <AppIcon name="search" />{{ t("showResults") }}
+          </button>
+        </div>
+      </footer>
+    </form>
+  </aside>
+</template>

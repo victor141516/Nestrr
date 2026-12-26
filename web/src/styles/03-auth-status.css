@@ -1,0 +1,82 @@
+.auth-shell {
+  display: grid;
+  min-height: 100vh;
+  padding: 1.5rem;
+  place-items: center;
+  background:
+    linear-gradient(90deg, rgba(6, 10, 18, 0.92), rgba(6, 10, 18, 0.78)),
+    radial-gradient(circle at 75% 30%, #233846, transparent 30%), var(--bg);
+}
+.auth-card {
+  width: min(430px, calc(100% - 3rem));
+  padding: 2.2rem;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: rgba(13, 20, 32, 0.92);
+  box-shadow: var(--shadow);
+}
+.auth-card .brand {
+  margin-bottom: 2rem;
+}
+.auth-card h2 {
+  margin-bottom: 1.7rem;
+}
+.auth-card label {
+  margin-bottom: 1rem;
+}
+.notice,
+.inline-message {
+  padding: 0.85rem 1rem;
+  border: 1px solid;
+  border-radius: 10px;
+}
+.warning {
+  border-color: #6e532b;
+  background: rgba(244, 189, 103, 0.09);
+  color: #ffd89b;
+}
+.error {
+  border-color: #71363a;
+  background: rgba(255, 118, 112, 0.1);
+  color: #ffaaa5;
+}
+.inline-message button {
+  min-height: 32px;
+  margin-left: 0.4rem;
+  padding: 0.15rem 0.5rem;
+}
+.auth-card .primary {
+  margin-top: 0.5rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  align-items: center;
+}
+.fact-pill,
+.state-pill {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  padding: 0.35rem 0.68rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(9, 14, 23, 0.8);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.state-pill.available,
+.state-pill.complete {
+  color: var(--mint);
+  border-color: #275d50;
+}
+.state-pill.partial {
+  color: var(--amber);
+  border-color: #6a512e;
+}
+.state-pill.remote,
+.state-pill.none {
+  color: #9ba6b4;
+}

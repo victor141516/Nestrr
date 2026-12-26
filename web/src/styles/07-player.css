@@ -1,0 +1,31 @@
+.player-overlay {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  background: #000;
+}
+.player-frame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.autoplay {
+  position: absolute;
+  right: 2rem;
+  bottom: 3rem;
+  display: grid;
+  gap: 0.6rem;
+  min-width: 290px;
+  padding: 1.1rem;
+  border: 1px solid #49576a;
+  border-radius: 14px;
+  background: rgba(8, 13, 21, 0.94);
+  box-shadow: var(--shadow);
+}
+.autoplay p {
+  margin: 0;
+}
+.autoplay div {
+  display: flex;
+  gap: 0.6rem;
+}

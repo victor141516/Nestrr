@@ -1,0 +1,307 @@
+@media (max-width: 1100px) {
+  .media-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .continue-row {
+    grid-auto-columns: 250px;
+  }
+  .server-services {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .admin-add {
+    grid-template-columns: 1fr 1fr;
+  }
+  .admin-add button {
+    align-self: end;
+  }
+  .detail-hero {
+    grid-template-columns: 190px minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .content,
+  .narrow,
+  .admin-page {
+    width: min(100% - 2rem, 1380px);
+  }
+  .page {
+    padding-block: 2.2rem 7rem;
+  }
+  .app-header {
+    height: 62px;
+    padding: 0 1rem;
+    gap: 0.7rem;
+  }
+  .desktop-nav {
+    display: none;
+  }
+  .brand.small b {
+    display: none;
+  }
+  .user-menu {
+    position: fixed;
+    top: 70px;
+    right: 1rem;
+  }
+  .mobile-nav {
+    position: fixed;
+    z-index: 35;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    height: 68px;
+    padding: 5px max(0.5rem, env(safe-area-inset-right))
+      max(5px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    background: rgba(7, 11, 18, 0.95);
+    backdrop-filter: blur(15px);
+  }
+  .mobile-nav button {
+    display: grid;
+    gap: 1px;
+    place-items: center;
+    border: 0;
+    background: transparent;
+    color: #808b99;
+    font-size: 1.15rem;
+  }
+  .mobile-nav button span {
+    font-size: 0.65rem;
+  }
+  .mobile-nav button.active {
+    color: var(--coral);
+  }
+  .impersonation {
+    justify-content: space-between;
+    font-size: 0.75rem;
+  }
+  .impersonation button {
+    font-size: 0.72rem;
+  }
+  .auth-shell {
+    display: block;
+    padding: 1rem;
+  }
+  .auth-copy {
+    display: none;
+  }
+  .auth-card {
+    margin: 10vh auto 0;
+    padding: 1.5rem;
+  }
+  .section-block {
+    padding-block: 1.5rem 2.5rem;
+  }
+  .section-heading {
+    align-items: center;
+  }
+  .continue-row {
+    grid-auto-columns: 74vw;
+  }
+  .media-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.2rem 0.8rem;
+  }
+  .card-play {
+    display: none;
+  }
+  .badge {
+    font-size: 0.58rem;
+  }
+  .switch-label span {
+    font-size: 0.75rem;
+  }
+  .search-page h1 {
+    font-size: 2.5rem;
+  }
+  .empty-state {
+    min-height: 260px;
+  }
+  .library-page .section-heading {
+    align-items: flex-start;
+  }
+  .library-main > small {
+    display: none;
+  }
+  .library-list article {
+    min-height: 82px;
+  }
+  .settings-card {
+    padding: 1.1rem;
+  }
+  .admin-add {
+    grid-template-columns: 1fr;
+  }
+  .admin-add h2 {
+    grid-column: auto;
+  }
+  .user-row {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .user-copy {
+    padding-top: 0.35rem;
+  }
+  .admin-badge {
+    margin-top: 0.4rem;
+  }
+  .user-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .user-actions button {
+    display: inline-flex;
+    min-height: 48px;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    padding: 0.55rem 0.6rem;
+    font-size: 0.82rem;
+    white-space: nowrap;
+  }
+  .user-actions button span {
+    margin-left: 0;
+  }
+  .server-services {
+    grid-template-columns: 1fr;
+  }
+  .server-facts {
+    display: grid;
+    gap: 0.5rem;
+  }
+  .detail-hero {
+    display: block;
+    min-height: 620px;
+    padding: 13rem 1rem 2rem;
+    background-position: 68% center;
+  }
+  .detail-poster {
+    display: none;
+  }
+  .detail-copy h1 {
+    font-size: 2.8rem;
+  }
+  .overview {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+  }
+  .detail-state-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .detail-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .detail-actions > * {
+    width: 100%;
+  }
+  .detail-actions .torrent-download-status {
+    grid-column: 1 / -1;
+  }
+  .detail-actions .torrent-search-action {
+    grid-column: 1 / -1;
+  }
+  .detail-body {
+    width: calc(100% - 2rem);
+    padding: 2rem 0 7rem;
+  }
+  .season-section > details > summary {
+    align-items: flex-start;
+  }
+  .episodes article {
+    grid-template-columns: 90px minmax(0, 1fr);
+    gap: 0.7rem;
+  }
+  .episodes img,
+  .episode-image-placeholder {
+    width: 90px;
+  }
+  .episode-copy p {
+    display: none;
+  }
+  .episode-title {
+    display: grid;
+    gap: 0.3rem;
+  }
+  .episode-state {
+    display: grid;
+    gap: 0.4rem;
+  }
+  .episode-actions {
+    grid-column: 1/-1;
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+  .episode-actions button {
+    min-height: 42px;
+  }
+  .episode-actions .torrent-download-status {
+    width: 100%;
+  }
+  .episode-progress {
+    width: 100px;
+  }
+  .autoplay {
+    right: 1rem;
+    bottom: 2rem;
+    left: 1rem;
+    min-width: 0;
+  }
+  .modal-backdrop {
+    align-items: end;
+    padding: 0;
+  }
+  .torrent-modal {
+    width: 100%;
+    max-height: 94vh;
+    padding: 1.2rem;
+    border-radius: 20px 20px 0 0;
+  }
+  .torrent-search {
+    grid-template-columns: 1fr auto;
+  }
+  .torrent-search .search-input {
+    grid-column: 1/-1;
+  }
+  .filters {
+    grid-template-columns: 1fr;
+  }
+  .filters fieldset {
+    grid-column: auto;
+  }
+  .torrent-results article {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .torrent-icon {
+    display: none;
+  }
+  .torrent-results small {
+    white-space: normal;
+  }
+  .compact {
+    align-self: stretch;
+  }
+  .confirm-dialog {
+    width: 100%;
+    padding: 1.5rem;
+    border-radius: 20px 20px 0 0;
+  }
+  .toast {
+    right: 1rem;
+    bottom: 82px;
+    left: 1rem;
+  }
+  .dialog-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .dialog-actions button {
+    width: 100%;
+  }
+}
+

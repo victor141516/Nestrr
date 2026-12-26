@@ -1,0 +1,88 @@
+/* Exploration layout */
+.explore-page .search-form {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) auto auto auto auto auto;
+  gap: 0.7rem;
+  align-items: center;
+  margin-bottom: 1.25rem;
+}
+.explore-sort-control {
+  display: grid;
+  gap: 0.2rem;
+  color: var(--muted);
+  font-size: 0.68rem;
+}
+.explore-page .movie-filter-panel {
+  position: relative;
+  margin: 0 0 1.25rem;
+  padding: 1rem;
+}
+.filter-panel-reveal {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.24s ease;
+}
+.filter-panel-reveal-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+.filter-panel-reveal-enter-from,
+.filter-panel-reveal-leave-to {
+  grid-template-rows: 0fr;
+}
+.explore-page .compact-filter-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.explore-page .compact-filter-grid.has-rotten-tomatoes {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.explore-page .compact-country-card,
+.explore-page .compact-genre-card {
+  grid-column: 1 / -1;
+}
+.explore-page .filter-actions > button {
+  font-size: 0.8rem;
+}
+@media (max-width: 1100px) {
+  .explore-page .search-form {
+    grid-template-columns: minmax(220px, 1fr) auto auto;
+  }
+  .explore-page .search-form .search-input {
+    grid-column: 1 / -1;
+  }
+  .explore-page .compact-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .explore-page .compact-filter-grid.has-rotten-tomatoes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .explore-page .search-form {
+    grid-template-columns: 1fr 1fr;
+  }
+  .explore-page .search-form .search-input,
+  .explore-page .search-form > .primary,
+  .explore-page .search-form .segmented {
+    grid-column: 1 / -1;
+  }
+  .explore-page .movie-filter-panel {
+    margin-inline: -1rem;
+    padding: 1rem;
+  }
+  .explore-page .compact-filter-grid {
+    grid-template-columns: 1fr;
+    padding: 0;
+  }
+  .explore-page .compact-filter-grid.has-rotten-tomatoes {
+    grid-template-columns: 1fr;
+  }
+  .explore-page .compact-country-card,
+  .explore-page .compact-genre-card {
+    grid-column: auto;
+  }
+  .explore-page .filter-actions > button {
+    font-size: 0.78rem;
+  }
+}

@@ -1,0 +1,77 @@
+/* Per-device theme and per-account accent. */
+.appearance-card {
+  gap: 1.4rem;
+}
+.appearance-field,
+.accent-fieldset {
+  display: grid;
+  gap: 0.7rem;
+}
+.field-label,
+.accent-fieldset legend {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 750;
+}
+.theme-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+.theme-options button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+}
+.theme-options button.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.accent-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.accent-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+.accent-options button {
+  position: relative;
+  display: grid;
+  width: 46px;
+  min-height: 46px;
+  padding: 5px;
+  place-items: center;
+  border-color: transparent;
+  border-radius: 50%;
+  background: transparent;
+}
+.accent-options button:hover:not(:disabled),
+.accent-options button.active {
+  border-color: var(--line);
+  background: var(--panel-2);
+  transform: none;
+}
+.accent-options button.active {
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 4px var(--accent);
+}
+.accent-options button i {
+  width: 30px;
+  height: 30px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 50%;
+}
+.accent-options button svg {
+  position: absolute;
+  color: var(--accent-ink);
+  filter: drop-shadow(0 1px 1px rgba(255, 255, 255, 0.45));
+}
+
